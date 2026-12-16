@@ -1,0 +1,48 @@
+"use client";
+import Link from "next/link";
+import { useT } from "@/stores/useLab";
+export default function About() {
+  const t = useT();
+  return (
+    <article className="page wrap">
+      <div className="eyebrow">
+        <b />
+        {t("About the project", "关于项目")}
+      </div>
+      <h1>TOPOS</h1>
+      <section className="text stack">
+        <h2>
+          {t(
+            "Understanding as Structure. Thinking as Transformation. Intelligence as Reorganization.",
+            "理解即结构。思考即变换。智能即重组。",
+          )}
+        </h2>
+        <p>
+          {t(
+            "TOPOS is an independent computational cognition playground. A graph is a choice about what to represent. A good test asks which observations would expose the limits of that choice.",
+            "TOPOS 是一个独立计算认知实验平台。图体现对表征内容的选择，好的检验会问哪些观察能揭示这种选择的局限。",
+          )}
+        </p>
+        <p>
+          {t(
+            "The opening figure illustrates information, organization, abstraction and restructuring. Restart it to watch isolated samples form a network. Dragging a node changes geometry. The simulation also edits relationships as it progresses.",
+            "开场图演示信息、组织、抽象和重组。重新开始观察孤立粒子形成网络。拖动节点改变几何，模拟也会随进程编辑关系。",
+          )}
+        </p>
+        <h2>{t("Data and research ethics", "数据与研究伦理")}</h2>
+        <p>
+          {t(
+            "Notebook entries, participant responses, experiments and reading records stay in this browser. Export them to keep a backup. Clearing site data removes local records. External references open only when followed. Formal human-subjects research may require institutional ethics approval.",
+            "笔记、参与者回答、实验和阅读记录均保留在本浏览器。请导出备份。清除网站数据会移除本地记录。点击后才会打开外部文献。正式的人类参与者研究可能需要机构伦理审批。",
+          )}
+        </p>
+        <div className="row">
+          <Link href="/theory">{t("Research assumptions", "研究假设")} →</Link>
+          <Link href="/lab/sculptor">
+            {t("Thought Sculptor", "思维雕塑家")} →
+          </Link>
+        </div>
+      </section>
+    </article>
+  );
+}
