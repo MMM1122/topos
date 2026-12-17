@@ -7,6 +7,8 @@ import {
   initialBoard,
   solved,
   occupied,
+  exchangeStart,
+  matchStart,
   digits,
   diameter,
   faces,
@@ -26,8 +28,8 @@ export function Insight() {
     [i, set] = useState(0),
     [trial, restart] = useState(0);
   const names = t(
-    "Nine dots|Matchsticks|Functional fixedness|Graph bottleneck|Rule discovery|Hidden assumption",
-    "九点连线|火柴棒|功能固着|图瓶颈|规则发现|隐藏假设",
+    "Nine dots|Matchsticks|Functional fixedness|Graph bottleneck|Rule discovery|Hidden assumption|Matchstick exchange|Two cords|Six-node shortcut|Rule discovery II",
+    "九点连线|火柴棒|功能固着|图瓶颈|规则发现|隐藏假设|跨数字移火柴|双绳问题|六点捷径|规则发现二",
   ).split("|");
   return (
     <>
@@ -79,6 +81,11 @@ function Puzzle({ i, name }: { i: number; name: string }) {
   const accuracy = answer === null ? null : Number(answer === transferTruth(i));
   const report = {
     puzzle: name,
+    puzzleId: i,
+    taskVersion: "2.1.0",
+    repeatedChecks: events.filter(
+      (e, j) => e.kind === "miss" && events[j - 1]?.kind === "miss",
+    ).length,
     events,
     attempts: attempts.length,
     timeToSolutionMs: solution?.ms ?? null,
@@ -302,6 +309,44 @@ function Puzzle({ i, name }: { i: number; name: string }) {
                 accuracy === null ? null : accuracy + "/1",
             }}
           />
+          <h3>{t("Insight timeline", "洞察时间线")}</h3>
+          <p className="caption">
+            {t(
+              "Repeated checks of an unchanged attempt mark observable search stagnation. The timeline does not infer a mental state.",
+              "未改变操作便重复检查，标记为可观察的搜索停滞。时间线不推断心理状态。",
+            )}
+          </p>
+          <div className="row choices">
+            {events.map((e, j) => {
+              const label =
+                e.kind === "start"
+                  ? t("Initial view", "初始视图")
+                  : e.kind === "miss"
+                    ? events[j - 1]?.kind === "miss"
+                      ? t("Repeated check", "重复检查")
+                      : t("Unsolved", "未解决")
+                    : e.kind === "hint" && e.state.hints === 2
+                      ? t("Assumption shown", "显示假设")
+                      : e.kind === "edit"
+                        ? null
+                        : e.label;
+              return (
+                label && (
+                  <button
+                    key={j}
+                    className="chip"
+                    aria-pressed={current === e}
+                    onClick={() => {
+                      play(false);
+                      seek(j);
+                    }}
+                  >
+                    {Math.round(e.ms)} ms · {label}
+                  </button>
+                )
+              );
+            })}
+          </div>
           <div className="row spread">
             <output>
               {current?.label} · {Math.round(current?.ms ?? 0)} ms
@@ -463,16 +508,17 @@ function BoardView({
         </button>
       </>
     );
-  if (i === 1)
+  if (i === 1 || i === 6) {
+    const start = i === 6 ? exchangeStart : matchStart;
     return (
       <>
         <svg className="board" viewBox="0 0 410 180">
           {range(21).map((k) => {
             const [x1, y1, x2, y2] = segments[k % 7],
               x = 30 + 150 * Math.floor(k / 7),
-              lit = (occupied(k) && k !== v[0]) || k === v[1];
+              lit = (occupied(k, start) && k !== v[0]) || k === v[1];
             const move = () => {
-              if (occupied(k)) change([k], t("Lift", "拿起") + " " + k);
+              if (occupied(k, start)) change([k], t("Lift", "拿起") + " " + k);
               else if (v.length === 1)
                 change([...v, k], t("Place", "放置") + " " + k);
             };
@@ -516,25 +562,36 @@ function BoardView({
         </svg>
         {b.alt && (
           <output>
-            {digits(v)
+            {digits(v, start)
               .map((d) => (d < 0 ? "?" : d))
               .map((d, j) => ["", " + ", " = "][j] + d)}
           </output>
         )}
       </>
     );
-  if (i === 2) {
-    const options = t(
-      "Empty the box|Pin box to wall|Place candle in box|Pin candle to wall|Stack pins",
-      "取空盒子|把盒子固定在墙上|蜡烛放入盒内|把蜡烛钉在墙上|堆图钉",
-    ).split("|");
+  }
+  if (i === 2 || i === 7) {
+    const options =
+      i === 7
+        ? t(
+            "Attach pliers to right cord|Swing right cord|Hold left cord|Catch right cord|Grip left cord with pliers",
+            "将钳子系在右绳|摆动右绳|握住左绳|接住右绳|用钳子夹住左绳",
+          ).split("|")
+        : t(
+            "Empty the box|Pin box to wall|Place candle in box|Pin candle to wall|Stack pins",
+            "取空盒子|把盒子固定在墙上|蜡烛放入盒内|把蜡烛钉在墙上|堆图钉",
+          ).split("|");
     return (
       <>
         <div className="panel stack">
           <h3>
-            {b.alt
-              ? t("Load → support → wall", "载荷 → 支撑 → 墙")
-              : t("Candle · box of pins · wall", "蜡烛 · 一盒图钉 · 墙")}
+            {i === 7
+              ? b.alt
+                ? t("Weight → pendulum → catch", "重物 → 摆 → 接住")
+                : t("Left cord · pliers · right cord", "左绳 · 钳子 · 右绳")
+              : b.alt
+                ? t("Load → support → wall", "载荷 → 支撑 → 墙")
+                : t("Candle · box of pins · wall", "蜡烛 · 一盒图钉 · 墙")}
           </h3>
           <div className="row">
             {v.map((k, j) => (
@@ -549,7 +606,7 @@ function BoardView({
             <button
               key={k}
               className="btn"
-              disabled={v.includes(k) || v.length >= 3}
+              disabled={v.includes(k) || v.length >= (i === 7 ? 4 : 3)}
               onClick={() => change([...v, k], options[k])}
             >
               {options[k]}
@@ -559,20 +616,21 @@ function BoardView({
       </>
     );
   }
-  if (i === 3) {
-    const pos = range(5).map((k) =>
+  if (i === 3 || i === 8) {
+    const n = i === 8 ? 6 : 5;
+    const pos = range(n).map((k) =>
       b.alt
         ? [
-            250 + 152 * Math.sin((k * 2 * Math.PI) / 5),
-            170 - 128 * Math.cos((k * 2 * Math.PI) / 5),
+            250 + 152 * Math.sin((k * 2 * Math.PI) / n),
+            170 - 128 * Math.cos((k * 2 * Math.PI) / n),
           ]
-        : [50 + k * 100, 145],
+        : [50 + (k * 400) / (n - 1), 145],
     );
     return (
       <>
         <svg viewBox="0 0 500 330" className="board">
           {[
-            ...range(4).map((k) => [k, k + 1]),
+            ...range(n - 1).map((k) => [k, k + 1]),
             ...(v.length === 2 ? [v] : []),
           ].map(([a, c], j) => (
             <line
@@ -581,7 +639,7 @@ function BoardView({
               y1={pos[a][1]}
               x2={pos[c][0]}
               y2={pos[c][1]}
-              stroke={j === 4 ? "#ddbb78" : "#79b8b5"}
+              stroke={j === n - 1 ? "#ddbb78" : "#79b8b5"}
               strokeWidth={2}
             />
           ))}
@@ -594,29 +652,29 @@ function BoardView({
               () =>
                 change(
                   v.length === 1 && Math.abs(k - v[0]) > 1 ? [v[0], k] : [k],
-                  "ABCDE"[k],
+                  "ABCDEF"[k],
                 ),
-              "ABCDE"[k],
+              "ABCDEF"[k],
             ),
           )}
         </svg>
         <output>
-          {t("Diameter", "直径")} · {diameter(5, v)}
+          {t("Diameter", "直径")} · {diameter(n, v)}
         </output>
       </>
     );
   }
-  if (i === 4) {
+  if (i === 4 || i === 9) {
+    const examples = [[2, 4, 6], i === 9 ? [2, 5, 6] : [6, 4, 2]];
     const triple = text
         .trim()
         .split(/[ ,，]+/)
         .map(Number),
       allowed =
         triple.length === 3 &&
+        /^[-+]?\d+(?:\s*[,，]\s*[-+]?\d+|\s+[-+]?\d+){2}$/.test(text.trim()) &&
         triple.every(Number.isSafeInteger) &&
-        !["2,4,6", "6,4,2", ...b.tests.map((x) => x.join())].includes(
-          triple.join(),
-        );
+        ![...examples, ...b.tests].some((x) => x.join() === triple.join());
     return (
       <>
         <label className="field">
@@ -640,17 +698,23 @@ function BoardView({
           {t("Test triple", "测试三元组")}
         </button>
         <div className="panel stack sm">
-          {[[2, 4, 6], [6, 4, 2], ...b.tests].map((row, j) => (
+          {[...examples, ...b.tests].map((row, j) => (
             <output key={j}>
               {(b.alt ? [row[1] - row[0], row[2] - row[1]] : row).join(" · ")}{" "}
-              {rule(row) ? "✓" : "×"}
+              {rule(row, i === 9) ? "✓" : "×"}
             </output>
           ))}
         </div>
         <div className="row">
-          {t(
-            "Positive equal steps|Strict increase|Increasing even numbers",
-            "等距递增|严格递增|递增偶数",
+          {(i === 9
+            ? t(
+                "Strict increase|Even numbers|Equal signed steps",
+                "严格递增|全为偶数|等差数列",
+              )
+            : t(
+                "Positive equal steps|Strict increase|Increasing even numbers",
+                "等距递增|严格递增|递增偶数",
+              )
           )
             .split("|")
             .map((x, j) => (

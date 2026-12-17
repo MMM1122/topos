@@ -27,6 +27,7 @@ export const defaults = {
   question: "",
   hypothesisId: "",
   variable: "agent",
+  lockedControls: [] as string[],
   contrast: 0.4,
   metric: "operations",
 };
@@ -117,6 +118,10 @@ export const variables = [
   "complexity",
   "budget",
   "cost",
+  "size",
+  "clusters",
+  "lambda",
+  "localWidth",
 ] as const;
 export type Variable = (typeof variables)[number];
 export function plan(config: Config, index: number) {
@@ -393,7 +398,17 @@ export function trial(
     algorithmVersion: version,
     seed,
     configuration: c,
-    independentVariables: { agent, family: c.family, holdout, condition },
+    independentVariables: {
+      agent,
+      family: c.family,
+      holdout,
+      condition,
+      factor: c.variable,
+      level:
+        c.variable === "agent"
+          ? agent
+          : c[c.variable as Exclude<Variable, "agent">],
+    },
     metrics: {
       success: Number(status === "completed"),
       operations,

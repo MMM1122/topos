@@ -73,8 +73,8 @@ export function Arena() {
   const setup = runs[0]?.configuration ?? c;
   const summary = comparisons(visible, metric, setup);
   const variableNames = t(
-    "Agent only|Noise|Edge probability|Work budget|Restructuring fee",
-    "仅智能体|噪声|连边概率|操作预算|重组额外开销",
+    "Agent only|Noise|Edge probability|Work budget|Restructuring fee|Vertices|Clusters|Cost weight λ|Local priority probes",
+    "仅智能体|噪声|连边概率|操作预算|重组额外开销|顶点|簇|成本权重 λ|局部优先级探测数",
   ).split("|");
   const conditionName = (condition: number) =>
     setup.variable === "agent" ? "" : (condition ? "B" : "A") + " · ";
@@ -175,6 +175,12 @@ export function Arena() {
   ];
   const sweep = controls.find(([k]) => k === c.variable);
   const identical = sweep && Number(c[sweep[0]]) === c.contrast;
+  const smallest =
+    c.variable === "size" ? Math.min(c.size, c.contrast) : c.size;
+  const largestK =
+    c.variable === "clusters" ? Math.max(c.clusters, c.contrast) : c.clusters;
+  const invalidSize = c.family === "variants" && 6 * largestK > smallest;
+  const locked = c.lockedControls;
   return (
     <div className="workspace">
       <div className="stack">
@@ -324,6 +330,15 @@ export function Arena() {
               {t("seed", "种子")} {setup.seed} · {setup.search} · v
               {row.algorithmVersion}
             </p>
+            {!!setup.lockedControls?.length && (
+              <p className="caption">
+                {t("Locked controls", "锁定的控制变量")} ·{" "}
+                {controls
+                  .filter(([k]) => setup.lockedControls.includes(k))
+                  .map(([k, l]) => l + " = " + setup[k])
+                  .join(" · ")}
+              </p>
+            )}
             {variable !== "agent" && (
               <output>
                 {variableNames[variables.indexOf(variable)]} · A ={" "}
@@ -479,7 +494,7 @@ export function Arena() {
                 <thead>
                   <tr>
                     {[
-                      "Seed",
+                      t("Seed", "种子"),
                       t("Agent", "智能体"),
                       t("Status", "状态"),
                       labels[measures.indexOf(metric)],
@@ -511,7 +526,13 @@ export function Arena() {
                         {names[agents.indexOf(r.independentVariables.agent)]}
                       </td>
                       <td className={r.metrics.success ? "accent" : "negative"}>
-                        {r.status}
+                        {zh
+                          ? {
+                              completed: "已完成",
+                              failed: "失败",
+                              budget_exceeded: "超出预算",
+                            }[r.status]
+                          : r.status}
                       </td>
                       <td>{fmt(r.metrics[metric])}</td>
                       <td>{r.metrics.cost ?? "—"}</td>
@@ -644,20 +665,54 @@ export function Arena() {
               "检验仅相邻组可连通的假设",
             )}
           </label>
+          <details>
+            <summary>
+              {t("Control variables", "控制变量")} · {locked.length}
+            </summary>
+            <p>
+              {t(
+                "All parameters except the selected factor and agent stay matched at each seed. Lock controls to protect their values while editing the setup.",
+                "每个种子下，除所选因素和智能体外，其余参数保持匹配。锁定控制变量可防止编辑配置时改变数值。",
+              )}
+            </p>
+            <div className="stack sm">
+              {controls
+                .filter(([k]) => k !== "trials" && k !== c.variable)
+                .map(([k, l]) => (
+                  <label className="check" key={k}>
+                    <input
+                      type="checkbox"
+                      checked={locked.includes(k)}
+                      onChange={() =>
+                        patch({
+                          lockedControls: locked.includes(k)
+                            ? locked.filter((x) => x !== k)
+                            : [...locked, k],
+                        })
+                      }
+                    />
+                    {t("Lock", "锁定")} {l} · {c[k]}
+                  </label>
+                ))}
+            </div>
+          </details>
           {controls.map(([k, label, min, max, step]) => (
-            <Slider
-              key={k}
-              label={label}
-              min={min}
-              max={max}
-              step={step}
-              set={(v) => patch({ [k]: v })}
-              value={Number(c[k])}
-            />
+            <fieldset key={k} disabled={locked.includes(k)} className="min-w-0">
+              <Slider
+                label={label}
+                min={min}
+                max={max}
+                step={step}
+                set={(v) => patch({ [k]: v })}
+                value={Number(c[k])}
+              />
+            </fieldset>
           ))}
           <Pick
             label={t("Independent variable", "自变量")}
-            items={variables.map((v, i) => [v, variableNames[i]])}
+            items={variables
+              .map((v, i): [string, string] => [v, variableNames[i]])
+              .filter(([v]) => !locked.includes(v))}
             value={c.variable}
             set={(v) => {
               const base = controls.find(([k]) => k === v);
@@ -680,6 +735,14 @@ export function Arena() {
               value={c.contrast}
               set={(contrast) => patch({ contrast })}
             />
+          )}
+          {invalidSize && (
+            <p className="negative">
+              {t(
+                "Use at least six vertices per cluster in the three-variant environment. Change the size or cluster count in both conditions.",
+                "在每个位置有三个变体的环境下，每簇至少需要六个顶点。请调整两个条件的规模或簇数。",
+              )}
+            </p>
           )}
           {identical && (
             <p className="negative">
@@ -728,7 +791,7 @@ export function Arena() {
             <>
               <button
                 className="btn primary"
-                disabled={!c.agents.length || identical}
+                disabled={!c.agents.length || identical || invalidSize}
                 onClick={() => start(c.trials)}
               >
                 <Play size={16} />
@@ -737,7 +800,7 @@ export function Arena() {
               <div className="row choices">
                 <button
                   className="btn"
-                  disabled={!c.agents.length || identical}
+                  disabled={!c.agents.length || identical || invalidSize}
                   onClick={() => start(1)}
                 >
                   {t("Run once", "运行一次")}

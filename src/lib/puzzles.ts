@@ -30,33 +30,36 @@ const masks = [
   "012356",
 ].map((s) => [...s].sort().join(""));
 export const matchStart = [6, 4, 4];
-export function occupied(slot: number) {
+export const exchangeStart = [7, 5, 5];
+export function occupied(slot: number, start = matchStart) {
   return (
-    masks[matchStart[Math.floor(slot / 7)]]?.includes(String(slot % 7)) ?? false
+    masks[start[Math.floor(slot / 7)]]?.includes(String(slot % 7)) ?? false
   );
 }
-export function digits(move: number[]) {
-  return matchStart.map((_, i) =>
+export function digits(move: number[], start = matchStart) {
+  return start.map((_, i) =>
     masks.indexOf(
       range(7)
         .filter((j) => {
           const slot = 7 * i + j;
-          return (occupied(slot) && move[0] !== slot) || move[1] === slot;
+          return (
+            (occupied(slot, start) && move[0] !== slot) || move[1] === slot
+          );
         })
         .join(""),
     ),
   );
 }
-export function matchValid(move: number[]) {
+export function matchValid(move: number[], start = matchStart) {
   if (
     move.length !== 2 ||
-    !occupied(move[0]) ||
-    occupied(move[1]) ||
+    !occupied(move[0], start) ||
+    occupied(move[1], start) ||
     move[1] < 0 ||
     move[1] >= 21
   )
     return false;
-  const [a, b, c] = digits(move);
+  const [a, b, c] = digits(move, start);
   return a >= 0 && b >= 0 && c >= 0 && a + b === c;
 }
 export const rods = [
@@ -98,8 +101,10 @@ export function diameter(n: number, pair: number[]) {
         d[i][j] = Math.min(d[i][j], d[i][k] + d[k][j]);
   return Math.max(...d.flat());
 }
-export function rule([a, b, c]: number[]) {
-  return a < b && b < c;
+export function rule([a, b, c]: number[], equalSteps = false) {
+  return equalSteps
+    ? BigInt(b) - BigInt(a) === BigInt(c) - BigInt(b)
+    : a < b && b < c;
 }
 export type Board = {
   values: number[];
@@ -126,6 +131,20 @@ export function mounting(actions: number[]) {
   }
   return loaded;
 }
+export function cords(actions: number[]) {
+  let weighted = false,
+    swinging = false,
+    holding = false,
+    caught = false;
+  for (const a of actions) {
+    if (a === 0 && !holding) weighted = true;
+    else if (a === 1 && weighted && !holding) swinging = true;
+    else if (a === 2) holding = true;
+    else if (a === 3 && holding && swinging) caught = true;
+    else return false;
+  }
+  return caught;
+}
 export function solved(i: number, b: Board) {
   const v = b.values;
   switch (i) {
@@ -141,6 +160,17 @@ export function solved(i: number, b: Board) {
       return b.tests.length > 0 && b.guess === 1;
     case 5:
       return faces(v, b.height) === 4;
+    case 6:
+      return (
+        matchValid(v, exchangeStart) &&
+        Math.floor(v[0] / 7) !== Math.floor(v[1] / 7)
+      );
+    case 7:
+      return cords(v);
+    case 8:
+      return v.length === 2 && diameter(6, v) === 3;
+    case 9:
+      return b.tests.length > 0 && b.guess === 2;
     default:
       return false;
   }
@@ -153,5 +183,9 @@ export function transferTruth(i: number) {
     diameter(6, [0, 5]) === 2,
     rule([1, 2, 9]),
     faces(range(6), 0) === 4,
+    matchValid([0, 20], [7, 7, 0]),
+    cords([1, 2, 3]),
+    diameter(7, [0, 6]) === 3,
+    rule([10, 6, 2], true),
   ][i];
 }

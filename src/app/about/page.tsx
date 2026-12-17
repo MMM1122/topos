@@ -37,6 +37,9 @@ export default function About() {
           )}
         </p>
         <div className="row">
+          <Link href="/lab/topology#persistence">
+            {t("Persistent homology", "持久同调")} →
+          </Link>
           <Link href="/theory">{t("Research assumptions", "研究假设")} →</Link>
           <Link href="/lab/sculptor">
             {t("Thought Sculptor", "思维雕塑家")} →

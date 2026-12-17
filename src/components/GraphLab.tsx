@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { PersistenceLab } from "./PersistenceLab";
 import { line, curveLinearClosed } from "d3";
 import {
   Plus,
@@ -974,18 +975,48 @@ function Detective() {
 }
 export function Topology() {
   const [graph, track] = useState(sample);
+  const [visited, visit] = useState(false);
   const t = useT(),
     [i, set] = useState(0);
+  useEffect(() => {
+    const sync = () => {
+      if (window.location.hash === "#persistence") {
+        visit(true);
+        set(4);
+      } else set(0);
+    };
+    const id = requestAnimationFrame(sync);
+    window.addEventListener("hashchange", sync);
+    return () => {
+      cancelAnimationFrame(id);
+      window.removeEventListener("hashchange", sync);
+    };
+  }, []);
   return (
     <>
       <Tabs
         items={t(
-          "Graph surgery|Continuous deformation|Invariant detective|Persistent structure",
-          "图编辑|连续变形|不变量侦探|持久结构",
+          "Graph surgery|Continuous deformation|Invariant detective|Persistent structure|Persistent homology",
+          "图编辑|连续变形|不变量侦探|持久结构|持久同调",
         ).split("|")}
         value={i}
-        onChange={set}
+        onChange={(value) => {
+          set(value);
+          if (value === 4) visit(true);
+          window.history.replaceState(
+            window.history.state,
+            "",
+            window.location.pathname +
+              window.location.search +
+              (value === 4 ? "#persistence" : ""),
+          );
+        }}
       />
+      {visited && (
+        <div hidden={i !== 4}>
+          <PersistenceLab graph={graph} />
+        </div>
+      )}
       <div hidden={i !== 0}>
         <Editor onGraph={track} />
       </div>

@@ -11,7 +11,7 @@ export async function workflows({ page, goto, click, see, download, btn }) {
     await page.setViewportSize({ width: 1350, height: 900 });
   };
   await goto("/lab/insight");
-  for (let i = 1; i <= 5; i++) {
+  for (let i = 1; i <= 9; i++) {
     await page.getByLabel(/^Puzzle/).selectOption(String(i));
     await page.getByLabel("Confidence before").fill("35");
     await click("Start puzzle");
@@ -37,6 +37,24 @@ export async function workflows({ page, goto, click, see, download, btn }) {
       await page.getByPlaceholder("3, 9, 10").fill("3, 9, 10");
       await click("Test triple");
       await click("Strict increase");
+    } else if (i === 6) {
+      await click("Match 0");
+      await click("Match 18");
+    } else if (i === 7) {
+      for (const step of [
+        "Attach pliers to right cord",
+        "Swing right cord",
+        "Hold left cord",
+        "Catch right cord",
+      ])
+        await click(step);
+    } else if (i === 8) {
+      await click("Point 0");
+      await click("Point 5");
+    } else if (i === 9) {
+      await page.getByPlaceholder("3, 9, 10").fill("9, 5, 1");
+      await click("Test triple");
+      await click("Equal signed steps");
     } else {
       for (const edge of ["AB", "BC", "CA", "AD", "BD", "CD"])
         await click(edge);
@@ -45,9 +63,10 @@ export async function workflows({ page, goto, click, see, download, btn }) {
     await click("Check solution");
     await see("Solved");
     await page.getByLabel("Confidence after").fill("95");
-    await click(i === 1 || i === 4 ? "Yes" : "No");
+    await click([1, 4, 6, 8, 9].includes(i) ? "Yes" : "No");
     const result = JSON.parse(await download("Export timeline ↓"));
     assert.equal(result.attempts, 3);
+    assert.equal(result.repeatedChecks, 1);
     assert.equal(result.hints, 1);
     assert.equal(result.confidenceBefore, 35);
     assert.equal(result.confidenceAfter, 95);
@@ -180,6 +199,29 @@ export async function workflows({ page, goto, click, see, download, btn }) {
   await mobile();
   console.log("Linked outcomes and independent hypothesis status OK");
   await goto("/research/experiments");
+  await page
+    .locator("summary")
+    .filter({ hasText: "Control variables" })
+    .click();
+  await page.getByLabel(/Lock Noise/).check();
+  assert(
+    await page.getByRole("slider", { name: "Noise", exact: true }).isDisabled(),
+  );
+  await page.getByLabel("Independent variable").selectOption("lambda");
+  await click("Run once");
+  await see("Completed · saved locally");
+  const costPair = JSON.parse(await download("JSON"));
+  assert.equal(costPair.length, 8);
+  assert(
+    costPair.every(
+      (row) =>
+        row.configuration.lockedControls.includes("noise") &&
+        row.configuration.noise === costPair[0].configuration.noise,
+    ),
+  );
+  assert.equal(costPair[0].independentVariables.level, 1);
+  assert.equal(costPair[4].independentVariables.level, 0);
+  await page.getByLabel("Independent variable").selectOption("agent");
   await page.getByRole("slider", { name: "Trials", exact: true }).fill("80");
   await click("Save setup");
   await page.reload({ waitUntil: "networkidle" });

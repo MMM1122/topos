@@ -1,6 +1,6 @@
 # TOPOS — The Architecture of Thought
 
-**[Open the live laboratory](https://topos-orpin.vercel.app)** · [Run an experiment](https://topos-orpin.vercel.app/research/experiments) · [Research notebook](https://topos-orpin.vercel.app/research/notebook) · [Requirements and checks](REQUIREMENTS.md)
+**[Open the live laboratory](https://topos-orpin.vercel.app)** · [Persistent homology](https://topos-orpin.vercel.app/lab/topology#persistence) · [Run an experiment](https://topos-orpin.vercel.app/research/experiments) · [Research notebook](https://topos-orpin.vercel.app/research/notebook) · [Requirements and checks](REQUIREMENTS.md)
 
 *Understanding as Structure. Thinking as Transformation. Intelligence as Reorganization.*
 
@@ -34,7 +34,7 @@ Vercel builds the repository root with the Next.js preset. The build command in 
 ## First study
 
 1. Open **Research → Hypotheses** from any Research Center page. Write a prediction and an observation that would contradict it. The seven preloaded proposals are editable.
-2. In **Experiments**, select that hypothesis, a task family and your agents. Enter the starting seed. Choose **Agent only** for one condition or select a second value for noise, edge probability, budget or restructuring cost.
+2. In **Experiments**, select that hypothesis, a task family and your agents. Enter the starting seed. Choose **Agent only** for one condition or vary noise, edge probability, budget, conversion cost, size, cluster count, cost weight or local probe count. Use **Control variables** to lock specific settings. The saved configuration and exported rows include those choices.
 3. Run a batch. The results include unsuccessful and budget-exhausted trials. Inspect a row by selecting its seed. Scrub through expansions and check the returned path. Save a run to the notebook or export all trials as CSV or JSON.
 4. Reload a batch from **Local history** and rerun the same setup. Compare the search trace, status, path and operation counts. IDs, timestamps and elapsed time vary. Changing a form field configures the next run. Existing results retain their original settings.
 5. Use the **Notebook** for criticism, derivations, tagged observations and links. Preview equations with dollar delimiters. Save before navigating away. Reading notes in **Research Library** are saved automatically.
@@ -43,16 +43,40 @@ Vercel builds the repository root with the Next.js preset. The build command in 
 
 | Route | Experiment |
 | --- | --- |
-| `/lab/topology` | Edit a simple weighted graph, deform a boundary, solve a graph matching puzzle and inspect a zero-dimensional barcode. |
+| `/lab/topology` | Edit a simple weighted graph, deform a boundary, solve a graph matching puzzle and inspect the component barcode. The persistent homology tab also handles higher-dimensional filtrations. |
 | `/lab/understanding` | Sweep edge probabilities, construct typed claims and test retrieval against an explicit answer key. |
 | `/lab/abstraction` | Collapse selected vertices, map roles, compare feature sets on unseen examples and identify invariants. |
-| `/lab/insight` | Draw a nine-dot path, move a match, mount a candle, bridge a graph, probe a hidden rule or assemble unit triangles. Replay board states and export a timeline. |
+| `/lab/insight` | Try ten puzzles across six categories. Replay board states, review the action timeline and export measurements. |
 | `/lab/attention` | Compare local, global and adaptive views. Identify letter patterns or motion, export frame samples and inspect the agent in The Wrong Search Direction. |
 | `/lab/meta-reasoning` | Run the same comparison engine available at `/research/experiments`. |
 | `/lab/dynamics` | Compare two trajectories under common noise, disconnect external input, inspect candidate periods and export the time series. |
 | `/lab/sculptor` | Switch between a graph and its weighted matrix, spread activation, relax constraints, compare snapshots and save observations. |
 
 The home scene is a metaphor. A moving frame on a trefoil generates a particle surface. A separate graph connects its control points. Restart to see all eight stages at full duration. The theory page distinguishes topology, graph editing, cognitive hypotheses and alternative explanations.
+
+## Phase 2 — persistent homology
+
+Open [Persistent homology](https://topos-orpin.vercel.app/lab/topology#persistence). The initial tetrahedron has an empty interior. Rotate the projection, then advance one event to fill it. The second Betti number changes from 1 to 0. Select an interval to jump to its birth, inspect a representative cycle and locate the simplex that ends the interval.
+
+- **Examples** include a triangle filled later, the boundary of a tetrahedron and the boundary of a 4-simplex. The last example exhibits a class in H₃.
+- **Graph surgery** supplies the current weighted graph. Compare edges alone with the clique complex, where a clique enters at its largest edge weight. The original **Persistent structure** tab still offers an independent union-find computation for H₀.
+- **Point cloud** constructs a Vietoris–Rips filtration with the maximum pairwise Euclidean distance as each simplex's entry time. Each point is draggable. The exported coordinates use board units with 340 units per unit of distance.
+- **Custom filtration** takes one row per simplex, starting with its nonnegative time followed by distinct, positive, one-based vertex IDs. Missing faces are added at their earliest coface. Duplicate simplices and explicitly inconsistent times produce an error.
+
+Try these four lines. They make a loop at time 0.4 that disappears at time 1.
+
+```text
+0 1 2
+0 2 3
+0.4 1 3
+1 1 2 3
+```
+
+The [worker](src/workers/persistence.ts) uses [sparse boundary-matrix reduction](src/lib/persistence.ts) over 𝔽₂. It sorts by time, dimension and vertex IDs, retaining change-of-basis columns for unpaired cycles and reduced boundaries for paired cycles. Intervals include birth and exclude death. Pairs of zero duration are counted separately. The algorithm follows the [standard reduction method](https://doi.org/10.1140/epjds/s13688-017-0109-5).
+
+The barcode, birth–death plot and interval table display the same data. Hₖ uses boundaries from dimension k + 1. The 2D projection shows vertices, edges and faces. Use the simplex table for higher dimensions. Graph clique and point-cloud calculations offer H₀ through H₄, custom inputs through H₁₂. Local limits of 60 vertices, 8,192 simplices, 250,000 input characters and 30 million sparse entries in column additions bound the calculation. Inputs that exceed those limits display an error.
+
+CSV uses one-based vertex numbers and `inf` for classes surviving the final event. JSON includes the input, algorithm version, ordered cells, representative cycles, threshold and Betti numbers. Its indices are zero-based and `null` means an infinite endpoint. Save an observation to keep the chosen interval and source in the notebook.
 
 ## Computational methods
 
@@ -75,4 +99,4 @@ The home scene is a metaphor. A moving frame on a trefoil generates a particle s
 
 The puzzle and attention modules are demonstrations. Their timing includes device and browser overhead. Practice previews can expose clues. Confidence is self-reported and action sequences cannot establish an insight experience. The attention policy has a declared candidate boundary. The hierarchical letters are simplified stimuli. Dynamics illustrate properties of an update rule. Connectivity does not measure comprehension.
 
-Phase 2 reserves higher-dimensional simplicial complexes and persistence. Other potential extensions include scalable exact matching, calibrated human-study protocols, a larger literature index and durable high-volume storage. Original paper titles and author names are preserved across interface languages.
+The persistence tool uses one filtration parameter and coefficients modulo two. Potential research extensions include scalable exact matching, calibrated human-study protocols, a larger literature index and durable high-volume storage. Original paper titles and author names are preserved across interface languages.

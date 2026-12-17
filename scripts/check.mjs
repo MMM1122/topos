@@ -1,3 +1,4 @@
+import { persistenceChecks } from "./persistence.mjs";
 import { workflows } from "./workflows.mjs";
 import { chromium } from "@playwright/test";
 import assert from "node:assert/strict";
@@ -65,7 +66,9 @@ try {
       console.log(path, "OK");
     }
   }
-  if (!process.env.READ_ONLY) {
+  if (!process.env.READ_ONLY)
+    await persistenceChecks({ page, goto, click, see, download });
+  if (!process.env.READ_ONLY && !process.env.ONLY_PERSISTENCE) {
     await page.setViewportSize({ width: 1350, height: 900 });
     await goto("/");
     await click("Pause");

@@ -1,5 +1,5 @@
 import { it, expect, describe } from "vitest";
-import { world, defaults, trial, validate } from "../lib/arena";
+import { world, defaults, trial, validate, plan } from "../lib/arena";
 import {
   sample,
   compress,
@@ -19,6 +19,7 @@ import {
   rule,
   diameter,
   initialBoard,
+  transferTruth,
   solved,
 } from "../lib/puzzles";
 import {
@@ -193,4 +194,35 @@ describe("answers and observations", () => {
         expect(h.status).toBe("Proposed");
       }
   });
+});
+
+it("checks both matchstick boards and both object-use models independently", () => {
+  const attempt = (i: number, values: number[]) =>
+    solved(i, { ...initialBoard(), values });
+  expect(attempt(6, [0, 18])).toBe(true);
+  expect(attempt(1, [0, 18])).toBe(false);
+  expect(attempt(6, [6, 1])).toBe(false);
+  expect(attempt(7, [0, 1, 2, 3])).toBe(true);
+  expect(attempt(7, [1, 0, 2, 3])).toBe(false);
+  expect(attempt(8, [0, 5])).toBe(true);
+  expect(attempt(8, [0, 2])).toBe(false);
+  expect(rule([10, 6, 2], true)).toBe(true);
+  expect(rule([10, 6, 2])).toBe(false);
+  expect([6, 7, 8, 9].map(transferTruth)).toEqual([true, false, true, true]);
+});
+it("records the chosen factor and level, with locked controls matched across settings", () => {
+  const c = {
+    ...defaults,
+    variable: "lambda",
+    contrast: 0,
+    lockedControls: ["noise"],
+  };
+  for (const j of [0, 4]) {
+    const p = plan(c, j),
+      r = trial(p.settings, p.agent, p.seed, p.held, p.condition);
+    expect(r.configuration.lockedControls).toEqual(["noise"]);
+    expect(r.configuration.noise).toBe(c.noise);
+    expect(r.independentVariables.factor).toBe("lambda");
+    expect(r.independentVariables.level).toBe(j === 0 ? 1 : 0);
+  }
 });

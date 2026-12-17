@@ -125,6 +125,9 @@ export default function Page() {
           )}
         </p>
         <div className="row">
+          <Link className="btn" href="/lab/topology#persistence">
+            {t("Explore persistent homology", "探索持久同调")} →
+          </Link>
           <Link className="btn primary" href="/research/experiments">
             {t("Run an Experiment", "运行实验")} →
           </Link>
