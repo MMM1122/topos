@@ -1,3 +1,4 @@
+import { workflows } from "./workflows.mjs";
 import { chromium } from "@playwright/test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -221,6 +222,7 @@ try {
       "Interesting",
     );
     console.log("Hypothesis, notes, revisions, literature OK");
+    await workflows({ page, goto, btn, click, see, download });
   }
   assert.deepEqual([...new Set(failures)], []);
 } catch (e) {

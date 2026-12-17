@@ -1,12 +1,21 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { fieldDefaults, stimulus, observe, investigate } from "@/lib/attention";
+import {
+  fieldDefaults,
+  stimulus,
+  observe,
+  investigate,
+  scopePolicy,
+  fieldTruth,
+  fieldScore,
+} from "@/lib/attention";
 import { Pick, Slider, Stats, Tabs, Workspace } from "./ui";
-import { useT, useLab, createEntry } from "@/stores/useLab";
+import { useT, useLab, createEntry, download } from "@/stores/useLab";
 function eventTime() {
   return performance.now();
 }
 type Score = {
+  hz: number;
   correct: boolean;
   rt: number;
   miss: boolean;
@@ -33,7 +42,23 @@ export function Attention() {
     [local, zoom] = useState(true),
     [saved, mark] = useState(false);
   const ref = useRef<HTMLCanvasElement>(null),
-    clock = useRef({ start: 0, operations: 0, switches: 0, local: true }),
+    clock = useRef({
+      start: 0,
+      operations: 0,
+      switches: 0,
+      local: true,
+      tick: -1,
+      scopes: [] as [number, boolean][],
+      observations: [] as {
+        tick: number;
+        local: boolean;
+        mode: number;
+        x: number;
+        y: number;
+        diameter: number;
+        count: number;
+      }[],
+    }),
     [report, show] = useState("");
   const controls: [keyof typeof p, string, number, number, number][] = [
     ["scope", t("Local diameter", "局部直径"), 0.15, 0.85, 0.01],
@@ -49,21 +74,29 @@ export function Attention() {
     ["seed", t("Seed", "种子"), 0, 999, 1],
   ];
   const choices = (
-    task === "anomaly"
-      ? t("Top left|Top right|Bottom left|Bottom right", "左上|右上|左下|右下")
-      : task === "change"
-        ? t("Changed|Unchanged", "改变|未改变")
-        : task === "shape"
-          ? "1 ∶ 2|1 ∶ 3"
-          : t("Left|Right", "向左|向右")
+    task === "glyph"
+      ? "H / H|H / E|E / H|E / E"
+      : task === "anomaly"
+        ? t(
+            "Top left|Top right|Bottom left|Bottom right",
+            "左上|右上|左下|右下",
+          )
+        : task === "change"
+          ? t("Changed|Unchanged", "改变|未改变")
+          : task === "shape"
+            ? "1 ∶ 2|1 ∶ 3"
+            : t("Left|Right", "向左|向右")
   ).split("|");
   useEffect(() => {
     const canvas = ref.current!,
       ctx = canvas.getContext("2d")!,
-      field = stimulus(p, pattern, task),
-      s = clock.current;
-    let last = -1,
-      frame = 0;
+      s = clock.current,
+      field = stimulus(
+        active ? p : { ...p, seed: p.seed + 100000 },
+        pattern,
+        task,
+      );
+    let frame = 0;
     function draw(now: number) {
       const time = active ? (now - s.start) / 1000 : 0;
       if (time > p.duration) {
@@ -77,13 +110,20 @@ export function Attention() {
         ctx.clearRect(0, 0, 800, 480);
         return;
       }
-      if (now - last < (reduced ? 160 : 45) && last >= 0) {
+      const tick = Math.max(0, Math.floor(time * 12));
+      if (active && tick === s.tick) {
         frame = requestAnimationFrame(draw);
         return;
       }
-      last = now;
-      const points = field.sample(time);
-      const observed = observe(points, p, s.local);
+      s.tick = tick;
+      const points = field.sample(tick / 12);
+      const observed = observe(
+        task === "glyph"
+          ? [...new Map(points.map((o) => [o.site, o])).values()]
+          : points,
+        p,
+        s.local,
+      );
       ctx.clearRect(0, 0, 800, 480);
       ctx.strokeStyle = "#304452";
       ctx.beginPath();
@@ -107,16 +147,30 @@ export function Attention() {
         ctx.stroke();
       }
       for (const point of observed.visible) {
+        if (task === "glyph") {
+          ctx.fillStyle = "#a7dcd5";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          if (s.local) {
+            ctx.font = "bold 22px monospace";
+            ctx.fillText(point.glyph, point.u * 800, point.v * 480);
+          } else ctx.fillRect(point.u * 800 - 4, point.v * 480 - 4, 8, 8);
+          continue;
+        }
         const d = point.direction,
           x =
-            point.u * 800 +
+            (s.local ? point.u : Math.round(point.u * 50) / 50) * 800 +
             (reduced ? 0 : (((time * p.speed * 30) % 18) - 9) * d),
-          y = point.v * 480;
+          y = (s.local ? point.v : Math.round(point.v * 30) / 30) * 480;
         ctx.fillStyle = point.odd
           ? "rgba(221,187,120," + p.strength + ")"
           : "#9ccfce";
         ctx.beginPath();
-        const size = point.odd ? 3 + p.strength * 3 : s.local ? 3 : 2;
+        const size = point.odd
+          ? (s.local ? 3 : 2) + p.strength * 3
+          : s.local
+            ? 3
+            : 2;
         ctx.moveTo(x + size * 1.8 * d, y);
         ctx.lineTo(x - size * d, y + size);
         ctx.lineTo(x - size * d, y - size);
@@ -124,15 +178,21 @@ export function Attention() {
       }
       if (active) {
         s.operations += observed.visible.length;
-        if (
-          mode === 2 &&
-          Math.floor(time * 2) !== Math.floor((time - 0.05) * 2) &&
-          time > 0.5
-        ) {
-          const next = !observed.uncertain && time % 3 < 1;
+        s.observations.push({
+          tick,
+          local: s.local,
+          mode,
+          x: p.x,
+          y: p.y,
+          diameter: p.scope,
+          count: observed.visible.length,
+        });
+        if (mode === 2 && tick > 0 && tick % 6 === 0) {
+          const next = scopePolicy(task, s.local, observed);
           if (next !== s.local) {
             s.local = next;
             s.switches++;
+            s.scopes.push([tick, next]);
             zoom(next);
           }
         }
@@ -149,6 +209,9 @@ export function Attention() {
       operations: 0,
       switches: 0,
       local: mode !== 1,
+      tick: -1,
+      scopes: [[0, mode !== 1]],
+      observations: [],
     };
     zoom(mode !== 1);
     show("");
@@ -158,14 +221,8 @@ export function Attention() {
   function finish(i: number) {
     const s = clock.current,
       field = stimulus(p, pattern, task),
-      truth =
-        task === "anomaly"
-          ? field.anomaly
-          : task === "change"
-            ? +!field.change
-            : task === "shape"
-              ? field.ratio - 2
-              : +(field.sign > 0);
+      truth = fieldTruth(field, task);
+    const rt = Math.max(1, Math.round(eventTime() - s.start));
     const row = {
       task,
       parameters: p,
@@ -174,10 +231,11 @@ export function Attention() {
       choice: i,
       truth,
       seed: p.seed,
-      correct: i === truth,
-      rt: Math.round(eventTime() - s.start),
-      miss: i < 0 || (task === "anomaly" && i !== truth),
-      falsePositive: i >= 0 && i !== truth && (task !== "change" || i === 0),
+      ...fieldScore(task, i, truth),
+      rt,
+      hz: +((s.switches * 1000) / rt).toFixed(2),
+      scopes: s.scopes,
+      observations: s.observations,
       operations: s.operations,
       switches: s.switches,
     };
@@ -190,8 +248,8 @@ export function Attention() {
     change({ ...p, seed: (p.seed + 1) % 1000 });
   }
   const tasks = t(
-    "Find the anomaly|Global motion|Rule change|The Wrong Search Direction|Lissajous ratio",
-    "寻找异常|全局运动|规则改变|错误的搜索方向|利萨如频率比",
+    "Find the anomaly|Global motion|Rule change|The Wrong Search Direction|Lissajous ratio|Global and local letters",
+    "寻找异常|全局运动|规则改变|错误的搜索方向|利萨如频率比|整体与局部字母",
   ).split("|");
   return (
     <Workspace
@@ -200,17 +258,24 @@ export function Attention() {
           <fieldset disabled={waiting} className="stack">
             <Pick
               label={t("Task", "任务")}
-              items={["anomaly", "direction", "change", "mislead", "shape"].map(
-                (x, i) => [x, tasks[i]],
-              )}
+              items={[
+                "anomaly",
+                "direction",
+                "change",
+                "mislead",
+                "shape",
+                "glyph",
+              ].map((x, i) => [x, tasks[i]])}
               value={task}
               set={(v) => {
                 inspect(null);
                 choose(v);
-                model(v === "shape" ? "curve" : "swarm");
+                model(
+                  v === "glyph" ? "letter" : v === "shape" ? "curve" : "swarm",
+                );
               }}
             />
-            {task !== "shape" && (
+            {task !== "shape" && task !== "glyph" && (
               <Pick
                 label={t("Pattern", "模式")}
                 items={[
@@ -222,8 +287,8 @@ export function Attention() {
                 ].map((v, i) => [
                   v,
                   t(
-                    "Swarm|Lissajous|Moving clusters|Hierarchy|Global H",
-                    "粒子群|利萨如|移动簇|层级|全局 H",
+                    "Swarm|Lissajous|Moving clusters|Hierarchy|Letter pattern",
+                    "粒子群|利萨如|移动簇|层级|字母图案",
                   ).split("|")[i],
                 ])}
                 value={pattern}
@@ -260,7 +325,10 @@ export function Attention() {
         value={mode}
         onChange={(i) => {
           const s = clock.current;
-          if (s.local !== (i !== 1) && active) s.switches++;
+          if (s.local !== (i !== 1) && active) {
+            s.switches++;
+            s.scopes.push([s.tick, i !== 1]);
+          }
           scope(i);
           s.local = i !== 1;
           zoom(s.local);
@@ -302,19 +370,24 @@ export function Attention() {
         }}
       />
       <p>
-        {task === "anomaly"
-          ? t("Which quadrant contains gold markers?", "哪个象限含金色标记？")
-          : task === "shape"
-            ? t("Which ratio generated this curve?", "哪个频率比生成了曲线？")
-            : task === "change"
-              ? t(
-                  "Did the dominant direction reverse halfway through?",
-                  "主要方向是否在中途反转？",
-                )
-              : t(
-                  "Which direction generates the overall field? Watch for misleading local cues.",
-                  "全场的生成方向是什么？留意误导性的局部线索。",
-                )}
+        {task === "glyph"
+          ? t(
+              "Identify the large letter, then the small letters. Switch scope to see both.",
+              "先判断整体字母，再判断局部字母。切换观察范围查看两者。",
+            )
+          : task === "anomaly"
+            ? t("Which quadrant contains gold markers?", "哪个象限含金色标记？")
+            : task === "shape"
+              ? t("Which ratio generated this curve?", "哪个频率比生成了曲线？")
+              : task === "change"
+                ? t(
+                    "Did the dominant direction reverse halfway through?",
+                    "主要方向是否在中途反转？",
+                  )
+                : t(
+                    "Which direction generates the overall field? Watch for misleading local cues.",
+                    "全场的生成方向是什么？留意误导性的局部线索。",
+                  )}
       </p>
       <div className="row choices">
         {[...choices, t("Miss", "遗漏")].map((x, i) => (
@@ -331,8 +404,8 @@ export function Attention() {
       <output>{report}</output>
       <p className="caption">
         {t(
-          "Click to move focus. Both views have the same sample cap. Adaptive scope broadens when samples are sparse or disagree, then probes locally. The preview is for practice and can reveal clues. Operations count rendered observations.",
-          "点击移动焦点。两种视野具有相同的采样上限。自适应视野在样本稀少或不一致时扩大，随后尝试局部观察。预览供练习，可能透露线索。操作数为已绘制的观察数。",
+          "Click to move focus. Both views have the same sample cap. Adaptive scope uses broad views for shapes and letters, focuses on observed anomalies and responds to uncertainty in motion tasks. The preview uses a different seed. Global samples have coarser coordinates. Observations are capped per frame at 12 frames per second.",
+          "点击移动焦点。两种视野具有相同的采样上限。自适应视野对形状和字母采用全局观察，对检测到的异常采用局部观察，在运动任务中根据不确定性调整。预览使用不同种子。全局坐标分辨率较低，每秒最多 12 帧，各帧设有观察上限。",
         )}
       </p>
       {task === "mislead" && !waiting && (
@@ -345,8 +418,8 @@ export function Attention() {
           </button>
           <p>
             {t(
-              "The agent tests a local majority against a wider sample. It knows the candidate region boundary at x = 0.35. If the two regions disagree, it estimates the generating direction from the larger region. Positive means right.",
-              "智能体将局部多数与广域样本比较。它知道候选分界线 x = 0.35。若区域方向不一致，则根据较大的区域估计方向。正值表示向右。",
+              "The agent can repeat an uncertain local sample and broaden its view if the evidence is weak or near the candidate boundary. It knows the candidate region boundary at x = 0.35. If the two regions disagree, it estimates the generating direction from the larger region. Positive means right.",
+              "局部观察不确定时，智能体可以重复采样。若证据不足或靠近候选分界线，则可扩大视野。它知道候选分界线 x = 0.35。若区域方向不一致，则根据较大的区域估计方向。正值表示向右。",
             )}
           </p>
           {agent && (
@@ -359,6 +432,10 @@ export function Attention() {
                   [t("Left region", "左侧")]: agent.left.toFixed(2),
                   [t("Right region", "右侧")]: agent.right.toFixed(2),
                   [t("Observations", "观察数")]: agent.operations,
+                  [t("Expand scope", "扩大视野")]: agent.expand ? "✓" : "—",
+                  [t("Revise direction", "修正方向")]: agent.revised
+                    ? "✓"
+                    : "—",
                 }}
               />
               <output>
@@ -379,6 +456,18 @@ export function Attention() {
       )}
       {scores.length > 0 && (
         <>
+          <button
+            className="btn"
+            onClick={() =>
+              download(
+                "attention.json",
+                JSON.stringify(scores, null, 2),
+                "application/json",
+              )
+            }
+          >
+            {t("Export trials", "导出试验")}
+          </button>
           <Stats
             data={{
               [t("Correct", "正确")]:
@@ -391,6 +480,7 @@ export function Attention() {
                 (s) => s.falsePositive,
               ).length,
               [t("Switches", "切换")]: scores.at(-1)?.switches,
+              [t("Switches / s", "每秒切换次数")]: scores.at(-1)?.hz,
               [t("Last observations", "上次观察")]: scores.at(-1)?.operations,
             }}
           />

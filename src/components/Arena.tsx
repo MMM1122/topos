@@ -152,7 +152,7 @@ export function Arena() {
     thread.postMessage(settings);
   }
   function load(b: Batch) {
-    config(b.config);
+    config({ ...defaults, ...b.config });
     results(b.rows);
     select(0);
     scrub(b.rows[0]?.visited.length ?? 0);
@@ -168,6 +168,8 @@ export function Arena() {
     ["complexity", t("Edge probability", "连边概率"), 0, 0.75, 0.01],
     ["noise", t("Noise", "噪声"), 0, 1, 0.05],
     ["cost", t("Restructuring fee", "重组额外开销"), 0, 500, 5],
+    ["lambda", t("Cost weight λ", "成本权重 λ"), 0, 4, 0.1],
+    ["localWidth", t("Local priority probes", "局部优先级探测数"), 1, 32, 1],
     ["budget", t("Budget per agent", "单智能体预算"), 10, 10000, 10],
     ["trials", t("Trials", "试验次数"), 1, 80, 1],
   ];
@@ -247,11 +249,73 @@ export function Arena() {
                   {t("Heuristic operation values", "启发式操作价值")}
                 </summary>
                 <p>
+                  {t(
+                    "Heuristic VOC = estimated work saved − λ × estimated conversion cost. Positive values trigger a switch.",
+                    "启发式 VOC = 估计节省工作量 − λ × 估计转换成本。正值触发切换。",
+                  )}
+                </p>
+                <p>
                   {row.decisions
-                    .map((d) => "t" + d.at + " → " + fmt(d.voc))
+                    .map(
+                      (d) =>
+                        "t" +
+                        d.at +
+                        (d.estimate != null
+                          ? " · " +
+                            fmt(d.estimate) +
+                            " − " +
+                            fmt(d.price) +
+                            " = "
+                          : " → ") +
+                        fmt(d.voc),
+                    )
                     .join(" · ")}
                 </p>
               </details>
+            )}
+            {row.changes?.length > 0 && (
+              <div className="stack panel">
+                <h3>{t("Representation trace", "表征轨迹")}</h3>
+                {row.macro.length > 0 && (
+                  <p>
+                    {t("Group route", "组路径")} ·{" "}
+                    {row.macro.map((v) => v + 1).join(" → ")}
+                  </p>
+                )}
+                <p>
+                  {t("Validated path", "已验证路径")} ·{" "}
+                  {row.path.map((v) => v + 1).join(" → ") || "—"}
+                </p>
+                {row.changes.map((e, i) => (
+                  <button
+                    key={i}
+                    className="row spread"
+                    onClick={() => {
+                      play(false);
+                      scrub(e.at);
+                    }}
+                  >
+                    <span className="mono">t{e.at}</span>
+                    {
+                      t(
+                        "Build group graph|Drop variant labels|Relax adjacent-only rule|Refine into real edges|Return to flat search|Global scope|Local scope",
+                        "构造组图|去除变体标签|放松仅相邻规则|细化到原始边|返回平面搜索|全局观察|局部观察",
+                      ).split("|")[
+                        [
+                          "abstract",
+                          "drop-variant",
+                          "relax",
+                          "refine",
+                          "fallback",
+                          "global",
+                          "local",
+                        ].indexOf(e.operation)
+                      ]
+                    }
+                    <output>{e.work} ops</output>
+                  </button>
+                ))}
+              </div>
             )}
             <h2>{t("Paired results", "配对结果")}</h2>
             <p className="caption">
@@ -479,14 +543,20 @@ export function Arena() {
             </p>
             <p>
               {t(
-                "Fixed search uses FIFO or a minimum-priority scan. A* uses a lower bound of one for non-goals. Attention alternates between the local cue and distance traveled on stagnation. Structural search computes distances on the quotient graph, then prioritizes original states. Meta estimates savings from frontier size, stagnation, revisits and mean degree, switching when estimated savings exceed preprocessing cost plus the fee. This heuristic can be wrong.",
-                "固定搜索使用队列或最小优先级扫描。A* 对非目标采用 1 作为下界。注意力在停滞时切换局部线索和已行进距离。结构搜索在商图上计算距离，再对原始状态排序。元推理根据前沿大小、停滞、重复访问和平均度估算收益，超过预处理与额外开销时切换，估算可能有误。",
+                "Fixed search uses FIFO or a minimum-priority scan. A* uses a lower bound of one for non-goals. Attention alternates between the local cue and distance traveled on stagnation. Structural search lifts a shortest quotient route to an original walk. Meta estimates savings from frontier size, stagnation, revisits and mean degree, switching when estimated savings exceed preprocessing cost plus the fee. This heuristic can be wrong.",
+                "固定搜索使用队列或最小优先级扫描。A* 对非目标采用 1 作为下界。注意力在停滞时切换局部线索和已行进距离。结构搜索把商图最短路线细化为原始路径。元推理根据前沿大小、停滞、重复访问和平均度估算收益，超过预处理与额外开销时切换，估算可能有误。",
               )}
             </p>
             <p>
               {t(
-                "Each enqueue, priority candidate, expansion, edge inspection, policy evaluation and scope switch costs one unit. Structural preprocessing charges the fee, every original edge and every abstract expansion and adjacency scan. Shared setup, logging and external validation are excluded. Gap is excess hops over BFS. Quality is optimal cost divided by path cost. Timing depends on the device.",
-                "每次入队、优先级候选、扩展、查边、策略评估和范围切换计一个单位。结构预处理包括额外开销、原图每条边、抽象扩展和邻接扫描。共用初始化、日志及外部验证不计入。差距为超过 BFS 的步数。质量为最优成本除以路径成本。用时依赖设备。",
+                "Local scope limits priority probes. Global scope scans the frontier. Group search proposes a route and searches within each group to find the next crossing. A real long edge refutes the optional neighboring-ID assumption. Restoring each deferred edge costs one unit. Meta pays for its earlier work even when it starts a fresh plan.",
+                "局部限制优先级探测，全局扫描前沿。组搜索提出路线，并在组内寻找下一个交叉点。真实远边可推翻仅相邻编号可连接的假设，每条恢复边计一个单位。元推理重新规划时仍支付先前的代价。",
+              )}
+            </p>
+            <p>
+              {t(
+                "Each enqueue, priority candidate, expansion, edge inspection, path reconstruction step, policy evaluation and scope switch costs one unit. Structural preprocessing charges the fee, every original edge and every abstract expansion and adjacency scan. Shared setup, logging and external validation are excluded. Gap is excess hops over BFS. Quality is optimal cost divided by path cost. Timing depends on the device.",
+                "每次入队、优先级候选、扩展、查边、路径重建步骤、策略评估和范围切换计一个单位。结构预处理包括额外开销、原图每条边、抽象扩展和邻接扫描。共用初始化、日志及外部验证不计入。差距为超过 BFS 的步数。质量为最优成本除以路径成本。用时依赖设备。",
               )}
             </p>
           </div>
@@ -563,6 +633,17 @@ export function Arena() {
             value={c.search}
             set={(search) => patch({ search })}
           />
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={c.artificial}
+              onChange={(e) => patch({ artificial: e.target.checked })}
+            />
+            {t(
+              "Test the adjacent-group assumption",
+              "检验仅相邻组可连通的假设",
+            )}
+          </label>
           {controls.map(([k, label, min, max, step]) => (
             <Slider
               key={k}

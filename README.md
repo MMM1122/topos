@@ -1,5 +1,7 @@
 # TOPOS — The Architecture of Thought
 
+**[Open the live laboratory](https://topos-orpin.vercel.app)** · [Run an experiment](https://topos-orpin.vercel.app/research/experiments) · [Research notebook](https://topos-orpin.vercel.app/research/notebook) · [Requirements and checks](REQUIREMENTS.md)
+
 *Understanding as Structure. Thinking as Transformation. Intelligence as Reorganization.*
 
 Is thinking a search through space, or a transformation of space itself?
@@ -27,11 +29,11 @@ npm run start -- -H 127.0.0.1 -p 3108
 
 In a second terminal, run `npx playwright install chromium` once, then `npm run test:browser`. The browser suite uses a fresh profile and checks desktop and phone widths, interactions, persistence, the worker and downloads. Set `BROWSER_PATH` for an installed Chromium executable, `BASE_URL` for another origin or `READ_ONLY=1` to check just the routes. Set `TOPOS_NO_CACHE=1` on a build to skip webpack's disk cache.
 
-Vercel can build the repository root with the Next.js preset and `npm run build`. To deploy from a linked checkout, run `vercel --prod` after confirming the intended account and project.
+Vercel builds the repository root with the Next.js preset. The build command in `vercel.json` runs type checking, linting and Vitest before compiling the production site. To deploy from a linked checkout, run `vercel --prod` after confirming the intended account and project.
 
 ## First study
 
-1. Open **Research → Hypotheses** through the footer or the experiment builder. Write a prediction and an observation that would contradict it. The seven preloaded proposals are editable.
+1. Open **Research → Hypotheses** from any Research Center page. Write a prediction and an observation that would contradict it. The seven preloaded proposals are editable.
 2. In **Experiments**, select that hypothesis, a task family and your agents. Enter the starting seed. Choose **Agent only** for one condition or select a second value for noise, edge probability, budget or restructuring cost.
 3. Run a batch. The results include unsuccessful and budget-exhausted trials. Inspect a row by selecting its seed. Scrub through expansions and check the returned path. Save a run to the notebook or export all trials as CSV or JSON.
 4. Reload a batch from **Local history** and rerun the same setup. Compare the search trace, status, path and operation counts. IDs, timestamps and elapsed time vary. Changing a form field configures the next run. Existing results retain their original settings.
@@ -44,11 +46,11 @@ Vercel can build the repository root with the Next.js preset and `npm run build`
 | `/lab/topology` | Edit a simple weighted graph, deform a boundary, solve a graph matching puzzle and inspect a zero-dimensional barcode. |
 | `/lab/understanding` | Sweep edge probabilities, construct typed claims and test retrieval against an explicit answer key. |
 | `/lab/abstraction` | Collapse selected vertices, map roles, compare feature sets on unseen examples and identify invariants. |
-| `/lab/insight` | Solve the nine-dot puzzle or five constrained-choice tasks, request hints, replay actions and answer transfer questions. |
-| `/lab/attention` | Sample a limited field, compare observation scopes and inspect a sampling agent in The Wrong Search Direction. |
+| `/lab/insight` | Draw a nine-dot path, move a match, mount a candle, bridge a graph, probe a hidden rule or assemble unit triangles. Replay board states and export a timeline. |
+| `/lab/attention` | Compare local, global and adaptive views. Identify letter patterns or motion, export frame samples and inspect the agent in The Wrong Search Direction. |
 | `/lab/meta-reasoning` | Run the same comparison engine available at `/research/experiments`. |
-| `/lab/dynamics` | Compare two sigmoid activation trajectories under common noise and remove external input. |
-| `/lab/sculptor` | Replay edits, inspect changes in invariants and save snapshots as observations. |
+| `/lab/dynamics` | Compare two trajectories under common noise, disconnect external input, inspect candidate periods and export the time series. |
+| `/lab/sculptor` | Switch between a graph and its weighted matrix, spread activation, relax constraints, compare snapshots and save observations. |
 
 The home scene is a metaphor. A moving frame on a trefoil generates a particle surface. A separate graph connects its control points. Restart to see all eight stages at full duration. The theory page distinguishes topology, graph editing, cognitive hypotheses and alternative explanations.
 
@@ -57,8 +59,9 @@ The home scene is a metaphor. A moving frame on a trefoil generates a particle s
 - **Graphs** use unique numeric vertex IDs. Surgery treats edges as undirected with positive weights. Ordered conceptual claims are recorded separately. Shortest paths use FIFO BFS or Dijkstra. Mean finite distance excludes disconnected pairs and self-pairs. Local clustering is zero for degree below two. Cycle rank treats the graph as a one-dimensional complex. Equal birth times in the union-find filtration are ordered by vertex ID. The small-graph bijection check ignores labels and weights. Above ten vertices, passing the signature check remains inconclusive.
 - **Abstraction** discards internal edges and keeps the minimum weight of parallel edges. The chunking task checks which original weighted links at vertex 1 remain identifiable. Nearest-neighbor classification uses leave-one-out training scores and an independent 80-example test split. Repeated tuning on the same test set compromises its held-out status.
 - **Arena** uses unit-weight undirected graphs. All agents receive the same public group labels, cues, goal, graph and work cap per condition. The hierarchical family uses clustered edges and a guaranteed backbone. The distractor family has three variants of each site and a matching across every connected site pair. Any variant of the final site is a goal. The evaluator checks original-world paths against an independent BFS optimum.
-- **Policies** include fixed FIFO BFS or minimum-priority Dijkstra/A*, local cue priorities with fallback to path distance, group-level reverse BFS with original-state refinement, and heuristic meta-control. A* uses a conservative zero-at-goal, one-elsewhere bound. The meta policy checks the frontier every three expansions. It estimates avoided work from stagnation, repeat encounters, frontier size and mean degree, then subtracts the estimated compression cost and the configured fee. No policy is guaranteed to win.
-- **Work** counts each enqueue, expansion, adjacency inspection, priority candidate, policy evaluation and scope switch. Preprocessing includes the fee, the scan of original edges, abstract expansions and abstract adjacency scans. Common environment setup, logging and external validation are excluded. This is a declared operation model. Runtime also depends on hardware and scheduling. The linear priority scan costs more than a heap. Cost is measured in hops, gap is excess hops and quality is the ratio of optimum to returned cost.
+- **Policies** include fixed FIFO BFS or minimum-priority Dijkstra/A*, local cue priorities with fallback to path distance, forward BFS over the group graph followed by original-state refinement, and heuristic meta-control. A* uses a conservative zero-at-goal, one-elsewhere bound. Local attention scans a bounded number of candidates. Global attention examines the full frontier. Before switching representations, the meta policy checks every three expansions. It estimates avoided work from stagnation, repeat encounters, frontier size and growth, and mean degree. It subtracts λ times the estimated cost of changing representations, including the configured fee. Positive estimates trigger one attempt. The estimate is a heuristic. No policy is guaranteed to win.
+- **Work** counts each enqueue, expansion, adjacency inspection, priority candidate, policy evaluation and scope switch. Preprocessing includes the fee, the scan of original edges, abstract search and route reconstruction. When a real edge contradicts the optional adjacent-group assumption, restoring the deferred links incurs additional work. Each group on the route is searched for a crossing to the next group. Earlier work remains charged if a policy switches or falls back. Common environment setup, logging and external validation are excluded. This is a declared operation model. Runtime also depends on hardware and scheduling. The linear priority scan costs more than a heap. Cost is measured in hops, gap is excess hops and quality is the ratio of optimum to returned cost.
+- **Observation** logs focus, diameter, scope and sample count at each displayed tick during a trial. The 12 Hz sampling clock can skip ticks on slower devices. Preview and measured trials use different seeds. Local letter samples show individual H or E characters. A global sample shows the large pattern with the same upper bound on samples.
 - **Reporting** uses sample standard deviation and paired means over available shared seeds. Missing paths have null cost, quality and gap. Success and work always include unsuccessful runs. Success intervals use the Wilson method assuming independent Bernoulli trials in each group. These are descriptive summaries. No significance test or automatic confirmation is performed. For at least five trials, the final seeds starting at zero-based index floor(0.8 × trials) are marked for evaluation. This is a declared split and cannot protect against manual tuning.
 
 ## Architecture and privacy
@@ -70,6 +73,6 @@ The home scene is a metaphor. A moving frame on a trefoil generates a particle s
 
 ## Limits and planned work
 
-The puzzle and attention modules are demonstrations. Their timing includes device and browser overhead. Practice previews can expose clues. Confidence is self-reported and action sequences cannot establish an insight experience. The attention policy has a declared candidate boundary. The global H is a simplified hierarchical stimulus. Dynamics illustrate properties of an update rule. Connectivity does not measure comprehension.
+The puzzle and attention modules are demonstrations. Their timing includes device and browser overhead. Practice previews can expose clues. Confidence is self-reported and action sequences cannot establish an insight experience. The attention policy has a declared candidate boundary. The hierarchical letters are simplified stimuli. Dynamics illustrate properties of an update rule. Connectivity does not measure comprehension.
 
-Planned extensions include higher-dimensional persistence, scalable exact matching, calibrated human-study protocols, richer puzzle editors, larger literature collections, durable high-volume storage, multi-session imports, and additional cost policies. Original paper titles and author names are preserved across interface languages.
+Phase 2 reserves higher-dimensional simplicial complexes and persistence. Other potential extensions include scalable exact matching, calibrated human-study protocols, a larger literature index and durable high-volume storage. Original paper titles and author names are preserved across interface languages.

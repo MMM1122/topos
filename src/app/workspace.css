@@ -338,7 +338,7 @@ details[open] > summary {
 }
 @media (max-width: 920px) {
   .workspace {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .workspace > aside {
     order: 1;
@@ -386,7 +386,7 @@ details[open] > summary {
 @media (max-width: 620px) {
   .grid2,
   .grid3 {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .page h1 {
     font-size: 38px;
@@ -471,4 +471,43 @@ details[open] > summary {
   .workspace:has(.arena) {
     gap: 16px;
   }
+}
+
+.matrix :is(td, th) {
+  padding: 0;
+  text-align: center;
+  height: 38px;
+  min-width: 48px;
+}
+.matrix caption {
+  padding-bottom: 10px;
+  text-align: left;
+  white-space: normal;
+  color: var(--muted);
+}
+.matrix button {
+  display: block;
+  width: 100%;
+  height: 38px;
+}
+.matrix button.muted {
+  color: var(--muted);
+}
+.matrix button:is(:hover, [aria-pressed="true"]) {
+  background: var(--mint);
+  color: #080d14;
+}
+.research-nav {
+  display: flex;
+  height: auto;
+  gap: 10px 24px;
+  font-size: 14px;
+  margin: 0 0 28px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 12px;
+}
+.research-nav a[aria-current="page"] {
+  color: var(--mint);
+  text-decoration: underline;
+  text-underline-offset: 6px;
 }

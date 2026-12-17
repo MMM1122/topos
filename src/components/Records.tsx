@@ -37,6 +37,14 @@ const relations = [
   "Questions",
   "Derives from",
 ];
+function connections(e: Entry) {
+  return [
+    ...(e.links ?? []),
+    ...(e.target
+      ? [{ target: e.target, relation: e.relation ?? relations[0] }]
+      : []),
+  ];
+}
 function blank(h: boolean): Entry {
   return {
     id: "",
@@ -54,7 +62,8 @@ export function Records({ hypotheses: h = false }: { hypotheses?: boolean }) {
     [query, search] = useState(""),
     [draft, edit] = useState(() => blank(h)),
     [saved, mark] = useState(false),
-    [preview, view] = useState(false);
+    [preview, view] = useState(false),
+    [positions, move] = useState<Record<string, { x: number; y: number }>>({});
   const hs = registry(entries, zh),
     notes = entries.filter((e) => e.kind !== "Registry"),
     rows = h ? hs : notes;
@@ -66,8 +75,13 @@ export function Records({ hypotheses: h = false }: { hypotheses?: boolean }) {
   );
   const runs = batches.flatMap((b) => b.rows);
   const linked = draft.id
-    ? runs.filter((r) => r.hypothesisId === draft.id)
-    : [];
+    ? runs.filter(
+        (r) =>
+          r.hypothesisId === draft.id ||
+          r.id === draft.experiment ||
+          draft.evidence?.[r.id],
+      )
+    : runs.filter((r) => r.id === draft.experiment);
   const patch = (e: Partial<Entry>) => {
     edit({ ...draft, ...e });
     mark(false);
@@ -92,15 +106,33 @@ export function Records({ hypotheses: h = false }: { hypotheses?: boolean }) {
   const none: [string, string] = ["", t("None", "无")];
   const nodeList = ring(notes.length).map((v, i) => ({
     ...v,
+    ...positions[notes[i].id],
     label: notes[i].title.slice(0, 14),
   }));
   const links = notes.flatMap((e, i) => {
-    const j = notes.findIndex((x) => x.id === e.target);
-    return j < 0 ? [] : [edge(i, j, 1, e.relation)];
+    return connections(e).flatMap((link) => {
+      const j = notes.findIndex((x) => x.id === link.target);
+      return j < 0
+        ? []
+        : [
+            edge(
+              i,
+              j,
+              1,
+              relNames[relations.indexOf(link.relation)] ?? link.relation,
+            ),
+          ];
+    });
   });
   function store() {
     const id = draft.id || crypto.randomUUID();
-    save({ ...draft, id });
+    save({
+      ...draft,
+      id,
+      links: connections(draft),
+      target: undefined,
+      relation: undefined,
+    });
     load(useLab.getState().entries.find((x) => x.id === id)!);
     mark(true);
   }
@@ -110,6 +142,8 @@ export function Records({ hypotheses: h = false }: { hypotheses?: boolean }) {
         [
           "# " + e.title,
           e.kind + " · " + e.date,
+          e.question,
+          e.status,
           e.body,
           e.tags,
           "## " + t("What would prove me wrong?", "什么能证伪我的想法？"),
@@ -120,7 +154,15 @@ export function Records({ hypotheses: h = false }: { hypotheses?: boolean }) {
           e.hypothesis,
           e.experiment,
           e.source,
-          e.target && e.relation + " → " + e.target,
+          ...connections(e).map(
+            (l) =>
+              l.relation +
+              " → " +
+              (notes.find((n) => n.id === l.target)?.title ?? l.target),
+          ),
+          ...Object.entries(e.evidence ?? {}).map(
+            ([id, state]) => id + " · " + state,
+          ),
         ]
           .filter(Boolean)
           .join("\n\n"),
@@ -139,6 +181,12 @@ export function Records({ hypotheses: h = false }: { hypotheses?: boolean }) {
                 ? t("Register a hypothesis", "登记假说")
                 : t("New entry", "新建笔记")}
           </h3>
+          {draft.createdAt && (
+            <span className="caption">
+              {t("Created", "创建")} ·{" "}
+              {new Date(draft.createdAt).toLocaleString()}
+            </span>
+          )}
           {draft.date && (
             <small className="mono">
               {new Date(draft.date).toLocaleString()}
@@ -295,7 +343,11 @@ export function Records({ hypotheses: h = false }: { hypotheses?: boolean }) {
                 items={[
                   none,
                   ...notes
-                    .filter((e) => e.id !== draft.id)
+                    .filter(
+                      (e) =>
+                        e.id !== draft.id &&
+                        !draft.links?.some((l) => l.target === e.id),
+                    )
                     .map((x): [string, string] => [x.id, x.title]),
                 ]}
                 value={draft.target ?? ""}
@@ -304,16 +356,46 @@ export function Records({ hypotheses: h = false }: { hypotheses?: boolean }) {
                 }
               />
               {draft.target && (
-                <Pick
-                  label={t("Relationship", "关系")}
-                  items={relations.map((v, i) => [v, relNames[i]])}
-                  value={draft.relation || relations[0]}
-                  set={(relation) => patch({ relation })}
-                />
+                <>
+                  <Pick
+                    label={t("Relationship", "关系")}
+                    items={relations.map((v, i) => [v, relNames[i]])}
+                    value={draft.relation || relations[0]}
+                    set={(relation) => patch({ relation })}
+                  />
+                  <button
+                    className="btn"
+                    onClick={() =>
+                      patch({
+                        links: connections(draft),
+                        target: "",
+                        relation: undefined,
+                      })
+                    }
+                  >
+                    {t("Add another link", "再添加一条关系")}
+                  </button>
+                </>
               )}
             </>
           )}
         </div>
+        {!h &&
+          draft.links?.map((link, i) => (
+            <div key={link.target} className="row spread">
+              <span>
+                {relNames[relations.indexOf(link.relation)]} →{" "}
+                {notes.find((n) => n.id === link.target)?.title}
+              </span>
+              <button
+                onClick={() =>
+                  patch({ links: draft.links?.filter((_, j) => j !== i) })
+                }
+              >
+                {t("Remove link", "删除关系")}
+              </button>
+            </div>
+          ))}
         {h && (
           <p>
             {t(
@@ -338,6 +420,33 @@ export function Records({ hypotheses: h = false }: { hypotheses?: boolean }) {
                       <td>{r.independentVariables.agent}</td>
                       <td>{r.status}</td>
                       <td>{r.metrics.operations} ops</td>
+                      <td>
+                        <select
+                          aria-label={
+                            t("Evidence for", "证据归类") + " " + r.id
+                          }
+                          value={draft.evidence?.[r.id] ?? ""}
+                          onChange={(e) =>
+                            patch({
+                              evidence: {
+                                ...draft.evidence,
+                                [r.id]: e.target.value,
+                              },
+                            })
+                          }
+                        >
+                          {["", "support", "against", "mixed"].map((k, j) => (
+                            <option key={k} value={k}>
+                              {
+                                t(
+                                  "Unclassified|Supporting|Contradictory|Inconclusive",
+                                  "未分类|支持|反对|不确定",
+                                ).split("|")[j]
+                              }
+                            </option>
+                          ))}
+                        </select>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -370,6 +479,17 @@ export function Records({ hypotheses: h = false }: { hypotheses?: boolean }) {
                 {v.date} · {v.title}
               </p>
               <p>{v.body}</p>
+              <p>{v.falsify}</p>
+              {v.status && <p>{v.status}</p>}
+              {v.extra &&
+                Object.entries(v.extra).map(
+                  ([k, s]) =>
+                    s && (
+                      <p key={k}>
+                        {fieldNames[fields.indexOf(k)]} · {s}
+                      </p>
+                    ),
+                )}
               <button onClick={() => patch({ ...v, history: draft.history })}>
                 {t("Restore as draft", "恢复到草稿")}
               </button>
@@ -386,7 +506,11 @@ export function Records({ hypotheses: h = false }: { hypotheses?: boolean }) {
               )}
             </p>
             <Network
+              directed
               g={{ nodes: nodeList, edges: links }}
+              move={(i, x, y) =>
+                move({ ...positions, [notes[i].id]: { x, y } })
+              }
               pick={(i) => load(notes[i])}
               selected={notes.flatMap((e, i) => (e.id === draft.id ? [i] : []))}
             />

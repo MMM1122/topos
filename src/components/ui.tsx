@@ -1,5 +1,5 @@
 "use client";
-import { useRef, type ReactNode } from "react";
+import { useId, useRef, type ReactNode } from "react";
 import { pointer, scaleOrdinal, schemeTableau10 } from "d3";
 import { motion } from "framer-motion";
 import {
@@ -174,6 +174,7 @@ type VizProps = {
   path?: number[];
   hide?: boolean;
   weights?: boolean;
+  directed?: boolean;
 };
 export function Network({
   g,
@@ -184,7 +185,9 @@ export function Network({
   path = [],
   hide = false,
   weights = false,
+  directed = false,
 }: VizProps) {
+  const marker = useId().replaceAll(":", "");
   const drag = useRef<{
       id: number;
       x: number;
@@ -222,25 +225,70 @@ export function Network({
       }}
       onPointerCancel={() => (drag.current = null)}
     >
+      {directed && (
+        <defs>
+          <marker
+            id={marker}
+            orient="auto"
+            markerWidth={9}
+            markerHeight={8}
+            refX={8}
+            refY={4}
+          >
+            <path d="M0 0L8 4L0 8Z" fill="#a7dcd5" />
+          </marker>
+        </defs>
+      )}
       {g.edges.map((e, i) => {
         const a = points.get(e.a)!,
           b = points.get(e.b)!,
           strong = route.has(key(e.a, e.b));
+        const dx = b.x - a.x,
+          dy = b.y - a.y,
+          d = Math.max(1, Math.hypot(dx, dy));
+        const bend =
+          directed && g.edges.some((f) => f.b === e.a && f.a === e.b) ? 25 : 0;
+        const mx = (a.x + b.x) / 2 - (dy / d) * bend,
+          my = (a.y + b.y) / 2 + (dx / d) * bend,
+          dist = Math.max(1, Math.hypot(b.x - mx, b.y - my));
         return (
           <g key={i}>
-            <line
-              x1={a.x}
-              y1={a.y}
-              x2={b.x}
-              y2={b.y}
-              stroke={strong ? "#ddbb78" : "#79b8b5"}
-              strokeOpacity={strong ? 1 : r < 10 ? 0.35 : 0.65}
-              strokeWidth={strong ? 4 : 1.45}
-            />
+            {directed ? (
+              <path
+                d={
+                  "M" +
+                  a.x +
+                  " " +
+                  a.y +
+                  " Q" +
+                  mx +
+                  " " +
+                  my +
+                  " " +
+                  (b.x - ((b.x - mx) * (r + 3)) / dist) +
+                  " " +
+                  (b.y - ((b.y - my) * (r + 3)) / dist)
+                }
+                markerEnd={"url(#" + marker + ")"}
+                fill="none"
+                stroke="#79b8b5"
+                strokeWidth={1.6}
+              />
+            ) : (
+              <line
+                x1={a.x}
+                y1={a.y}
+                x2={b.x}
+                y2={b.y}
+                stroke={strong ? "#ddbb78" : "#79b8b5"}
+                strokeOpacity={strong ? 1 : r < 10 ? 0.35 : 0.65}
+                strokeWidth={strong ? 4 : 1.45}
+              />
+            )}
             {!hide && (e.type || weights) && (
               <text
-                x={(a.x + b.x) / 2}
-                y={(a.y + b.y) / 2 - 6}
+                x={(a.x + 2 * mx + b.x) / 4}
+                y={(a.y + 2 * my + b.y) / 4 - 6}
                 className="edgeLabel"
               >
                 {e.type ?? +e.w.toFixed(2)}
@@ -249,6 +297,21 @@ export function Network({
           </g>
         );
       })}
+      {g.folds?.at(-1)?.members.map((n) => (
+        <motion.circle
+          key={"fold" + g.folds!.length + "-" + n.id}
+          r={r}
+          initial={{ cx: n.x, cy: n.y, opacity: 0.9 }}
+          animate={{
+            cx: g.folds!.at(-1)!.cx,
+            cy: g.folds!.at(-1)!.cy,
+            opacity: 0,
+          }}
+          transition={{ duration: 0.45 }}
+          fill="#a7dcd5"
+          pointerEvents="none"
+        />
+      ))}
       {g.nodes.map((v, i) => {
         const on = selected.includes(v.id),
           c = on ? "#ddbb78" : colors ? scale(colors[i]) : "#a7dcd5";

@@ -19,6 +19,15 @@ export function stimulus(p: Field, pattern: string, task: string) {
     anomaly = Math.floor(r() * 4),
     change = r() < 0.5,
     ratio = r() < 0.5 ? 2 : 3;
+  const large = r() < 0.5 ? "H" : "E",
+    small = r() < 0.5 ? "H" : "E";
+  const sites = range(63).filter((i) => {
+    const row = Math.floor(i / 7),
+      col = i % 7;
+    return large === "H"
+      ? col === 0 || col === 6 || row === 4
+      : col === 0 || row === 0 || row === 4 || row === 8;
+  });
   const points = range(p.count).map((i) => {
     const a = r() * 2 * Math.PI,
       x = r(),
@@ -52,10 +61,13 @@ export function stimulus(p: Field, pattern: string, task: string) {
         v = 0.5 + 0.32 * Math.sin(1.257 * group) + 0.14 * (y - 0.5);
       }
       if (pattern === "letter") {
-        u = group === 0 ? 0.15 + 0.7 * x : group < 3 ? 0.15 : 0.85;
-        v = group === 0 ? 0.5 : 0.1 + 0.8 * y;
-        u += 0.04 * Math.cos(a * 3);
-        v += 0.04 * Math.sin(a);
+        const site = sites[i % sites.length];
+        u = 0.2 + (site % 7) * 0.1;
+        v = 0.1 + Math.floor(site / 7) * 0.1;
+        if (task !== "glyph") {
+          u += (x - 0.5) * 0.04;
+          v += (y - 0.5) * 0.04;
+        }
       }
       u += p.noise * noise * Math.sin(a + t);
       v += p.noise * noise * Math.cos(a + t);
@@ -65,10 +77,18 @@ export function stimulus(p: Field, pattern: string, task: string) {
       if (task === "mislead" && u < 0.35) direction = -direction;
       if (task === "change" && change && t >= p.duration / 2)
         direction = -direction;
-      return { u, v, direction, odd: task === "anomaly" && odd, noise };
+      return {
+        u,
+        v,
+        direction,
+        odd: task === "anomaly" && odd,
+        noise,
+        glyph: small,
+        site: sites[i % sites.length],
+      };
     });
   }
-  return { sample, sign, anomaly, ratio, change };
+  return { sample, sign, anomaly, ratio, change, large, small };
 }
 export function observe(
   points: ReturnType<ReturnType<typeof stimulus>["sample"]>,
@@ -100,7 +120,11 @@ export function investigate(p: Field, pattern: string) {
     ? observe(field.sample(0.25), p, true).visible
     : [];
   const local = mean([...first.visible, ...repeat]);
-  const broad = observe(field.sample(0.5), p, false).visible;
+  const expand =
+    first.uncertain || Math.abs(local) < 0.85 || p.x - p.scope / 2 < 0.35;
+  const broad = expand
+    ? observe(field.sample(0.5), p, false).visible
+    : first.visible;
   const left = mean(broad.filter((o) => o.u < 0.35)),
     right = mean(broad.filter((o) => o.u >= 0.35));
   const global = mean(broad),
@@ -115,6 +139,50 @@ export function investigate(p: Field, pattern: string) {
     decision,
     split,
     correct: decision === field.sign,
-    operations: first.visible.length + repeat.length + broad.length,
+    operations:
+      first.visible.length + repeat.length + (expand ? broad.length : 0),
+    expand,
+    revised: Math.sign(local) !== decision,
+  };
+}
+export function scopePolicy(
+  task: string,
+  local: boolean,
+  observed: ReturnType<typeof observe>,
+) {
+  const signs = observed.visible.map((v) => v.direction);
+  if (task === "anomaly") return observed.visible.some((v) => v.odd);
+  if (task === "shape" || task === "glyph") return false;
+  if (task === "mislead" && local && observed.visible.every((v) => v.u < 0.35))
+    return false;
+  if (local) return !observed.uncertain;
+  // Look more closely when a broad, low-resolution sample is ambiguous.
+  return signs.length > 0 && observed.uncertain;
+}
+export function fieldTruth(field: ReturnType<typeof stimulus>, task: string) {
+  switch (task) {
+    case "glyph":
+      return +(field.large === "E") * 2 + +(field.small === "E");
+    case "anomaly":
+      return field.anomaly;
+    case "change":
+      return +!field.change;
+    case "shape":
+      return field.ratio - 2;
+    default:
+      return +(field.sign > 0);
+  }
+}
+export function fieldScore(task: string, choice: number, truth: number) {
+  return {
+    correct: choice === truth,
+    miss:
+      choice < 0 ||
+      (task === "anomaly" && choice !== truth) ||
+      (task === "change" && truth === 0 && choice !== 0),
+    falsePositive:
+      choice >= 0 &&
+      choice !== truth &&
+      (task === "anomaly" || (task === "change" && choice === 0)),
   };
 }

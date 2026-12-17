@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { ArrowUpRight } from "lucide-react";
-import { sources, chinese } from "@/data/library";
+import { sources, chinese, topics, memberships } from "@/data/library";
 import { useLab, useT, download } from "@/stores/useLab";
 import { Pick } from "./ui";
 export function Library() {
@@ -13,15 +13,16 @@ export function Library() {
     "Question|Contribution|Method|Limitation|TOPOS connection",
     "问题|贡献|方法|局限|与 TOPOS 的关系",
   ).split("|");
-  const topics = [
-    ...new Set(sources.map((s, i) => (zh ? chinese[i][0] : s[4]))),
-  ];
+  const [status, filter] = useState("");
+  const topicNames = topics.map(([en, cn]) => t(en, cn));
   const matches = sources
     .map(([title, authors, year, url, ...fields], i) => {
-      const [category, ...notes] = zh ? chinese[i] : fields;
+      const notes = (zh ? chinese[i] : fields).slice(1);
+      const category = memberships[i].map((k) => topicNames[k]).join(" · ");
       if (
-        (topics.includes(topic) && category !== topic) ||
-        ![title, authors, year, category, ...notes]
+        (topic !== "" && !memberships[i].includes(+topic)) ||
+        (status !== "" && (reading[url]?.status ?? "0") !== status) ||
+        ![title, authors, year, category, reading[url]?.notes, ...notes]
           .join(" ")
           .toLowerCase()
           .includes(query.toLowerCase())
@@ -94,11 +95,25 @@ export function Library() {
         </label>
         <Pick
           label={t("Topic", "主题")}
-          value={topics.includes(topic) ? topic : ""}
+          value={topic}
           set={select}
-          items={[["", t("All topics", "所有主题")], ...topics]}
+          items={[
+            ["", t("All topics", "所有主题")],
+            ...topicNames.map((v, k): [string, string] => [String(k), v]),
+          ]}
         />
       </div>
+      <Pick
+        label={t("Reading filter", "阅读筛选")}
+        items={[
+          ["", t("All reading states", "所有阅读状态")],
+          ...t("Unread|Reading|Read", "未读|在读|已读")
+            .split("|")
+            .map((v, i): [string, string] => [String(i), v]),
+        ]}
+        value={status}
+        set={filter}
+      />
       <div className="row spread">
         <span className="mono">
           {matches.length} / {sources.length}
@@ -117,12 +132,14 @@ export function Library() {
         </button>
       </div>
       {matches}
-      <p>
-        {t(
-          "Planned reading lists include topological data analysis, hierarchical planning, global and local attention, and dynamical systems.",
-          "计划补充拓扑数据分析、分层规划、全局与局部注意以及动力系统文献。",
-        )}
-      </p>
+      {!matches.length && (
+        <p>
+          {t(
+            "No matches. Try another topic or reading state.",
+            "无匹配结果，请尝试其他主题或阅读状态。",
+          )}
+        </p>
+      )}
     </section>
   );
 }

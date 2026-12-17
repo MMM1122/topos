@@ -10,7 +10,16 @@ import {
   type Graph,
 } from "@/lib/graph";
 import { classify } from "@/lib/models";
-import { useT } from "@/stores/useLab";
+import { useT, useLab, createEntry, download } from "@/stores/useLab";
+import {
+  directTruth,
+  falseClaims,
+  evaluateClaims,
+  sweep,
+  correspondence,
+  transferQueries,
+  recallQueries,
+} from "@/lib/concepts";
 import { Editor } from "./GraphLab";
 function Percolation() {
   const t = useT(),
@@ -22,21 +31,10 @@ function Percolation() {
   const lattice = model === "grid",
     g = percolate(n, p, seed, lattice, noise),
     c = components(g);
+  const [all, show] = useState(false);
   const data = useMemo(
-    () =>
-      range(26).map((i) => {
-        const x = (i / 25) * (lattice ? 1 : 0.3);
-        const trials = range(6).map(
-          (j) =>
-            components(percolate(n, x, seed + j, lattice, noise)).largest / n,
-        );
-        return {
-          x: +x.toFixed(3),
-          S: trials[0],
-          μ: trials.reduce((a, b) => a + b, 0) / trials.length,
-        };
-      }),
-    [lattice, n, seed, noise],
+    () => sweep(n, seed, lattice, noise),
+    [n, seed, lattice, noise],
   );
   return (
     <Workspace
@@ -100,7 +98,33 @@ function Percolation() {
         }}
       />
       <h3>{t("Connectivity sweep", "连通性扫描")}</h3>
-      <Plot rows={data} series={["S", "μ"]} />
+      <Plot
+        rows={data}
+        series={
+          all ? [...range(6).map((j) => String(seed + j)), "μ"] : ["S", "μ"]
+        }
+      />
+      <div className="row spread">
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={all}
+            onChange={(e) => show(e.target.checked)}
+          />
+          {t("Show all six seeds", "显示全部六个种子")}
+        </label>
+        <button
+          onClick={() =>
+            download(
+              "sweep.json",
+              JSON.stringify({ model, n, seed, noise, data }, null, 2),
+              "application/json",
+            )
+          }
+        >
+          {t("Export sweep", "导出扫描结果")} ↓
+        </button>
+      </div>
       <p>
         {t(
           "S = largest component / N for the selected seed. μ averages six consecutive seeds. The horizontal axis shows p. This finite-size transition alone says nothing about human understanding.",
@@ -115,14 +139,17 @@ function Construction() {
     [domain, choose] = useState("0"),
     [sel, pick] = useState<number[]>([]),
     [g, set] = useState<Graph>({ nodes: ring(10), edges: [] }),
-    [relation, type] = useState("0");
+    [relation, type] = useState("0"),
+    [drafts, remember] = useState<Record<string, Graph>>({}),
+    [saved, mark] = useState(false),
+    save = useLab((s) => s.save);
   const domains = t(
     "Linear algebra|Bayesian inference|Machine learning|Economics|Computer networks|Cognitive psychology",
     "线性代数|贝叶斯推断|机器学习|经济学|计算机网络|认知心理学",
   ).split("|");
   const labels = [
     t(
-      "Vector|Basis|Matrix|Linear map|Eigenvector|Eigenvalue|Projection|Rank|Null space|SVD",
+      "Vector|Basis|Matrix|Linear transformation|Eigenvector|Eigenvalue|Projection|Rank|Null space|SVD",
       "向量|基|矩阵|线性变换|特征向量|特征值|投影|秩|零空间|奇异值分解",
     ),
     t(
@@ -162,9 +189,11 @@ function Construction() {
             items={options(domains)}
             value={domain}
             set={(s) => {
+              remember({ ...drafts, [domain]: g });
               choose(s);
               pick([]);
-              set({ nodes: ring(labels[+s].length), edges: [] });
+              mark(false);
+              set(drafts[s] ?? { nodes: ring(labels[+s].length), edges: [] });
             }}
           />
           <Pick
@@ -182,8 +211,14 @@ function Construction() {
           <output>{sel.map((i) => names[i]).join(" → ")}</output>
           <button
             className="btn primary"
-            disabled={sel.length !== 2}
+            disabled={
+              sel.length !== 2 ||
+              g.edges.some(
+                (e) => e.a === sel[0] && e.b === sel[1] && e.type === relation,
+              )
+            }
             onClick={() => {
+              mark(false);
               set({
                 ...g,
                 edges: [...g.edges, edge(sel[0], sel[1], 1, relation)],
@@ -193,10 +228,39 @@ function Construction() {
           >
             {t("Add relationship", "添加关系")}
           </button>
+          <button
+            className="btn"
+            disabled={!g.edges.length}
+            onClick={() => {
+              save(
+                createEntry(
+                  "Observation",
+                  domains[+domain],
+                  g.edges
+                    .map(
+                      (e) =>
+                        "- " +
+                        names[e.a] +
+                        " → " +
+                        relations[+e.type!] +
+                        " → " +
+                        names[e.b],
+                    )
+                    .join("\n"),
+                ),
+              );
+              mark(true);
+            }}
+          >
+            {saved
+              ? t("Saved", "已保存")
+              : t("Save claims to notebook", "将关系存为笔记")}
+          </button>
         </>
       }
     >
       <Network
+        directed
         g={{
           nodes: g.nodes.map((v) => ({ ...v, label: names[v.id] })),
           edges: g.edges.map((e) => ({ ...e, type: relations[+e.type!] })),
@@ -222,7 +286,10 @@ function Construction() {
             {names[e.a]} → {relations[+e.type!]} → {names[e.b]}
           </span>
           <button
-            onClick={() => set({ ...g, edges: g.edges.filter((v) => v !== e) })}
+            onClick={() => {
+              mark(false);
+              set({ ...g, edges: g.edges.filter((v) => v !== e) });
+            }}
           >
             {t("Remove", "移除")}
           </button>
@@ -239,23 +306,8 @@ function Coherence() {
     "Square|Rectangle|Rhombus|Triangle|Polygon",
     "正方形|矩形|菱形|三角形|多边形",
   ).split("|");
-  const valid = [
-      [0, 1],
-      [0, 2],
-      [1, 4],
-      [2, 4],
-      [3, 4],
-    ],
-    wrong = [
-      [1, 0],
-      [3, 1],
-      [2, 0],
-      [0, 3],
-      [4, 0],
-      [1, 3],
-      [3, 2],
-      [4, 2],
-    ];
+  const valid = directTruth,
+    wrong = falseClaims;
   return (
     <div className="stack">
       <p>
@@ -275,7 +327,9 @@ function Coherence() {
       <div className="grid2">
         {[valid, [...valid, ...wrong.slice(0, extra)]].map((list, i) => (
           <div className="stack" key={i}>
+            <span className="mono">{i ? "B" : "A"}</span>
             <Network
+              directed
               g={{
                 nodes: ring(5).map((v, j) => ({ ...v, label: names[j] })),
                 edges: list.map(([a, b]) => edge(a, b)),
@@ -285,6 +339,10 @@ function Coherence() {
             <Stats
               data={{
                 [t("Directed density", "有向密度")]: list.length / 20,
+                [t("Link retrieval", "关系检索")]:
+                  evaluateClaims(list).retrieval + "/" + recallQueries.length,
+                [t("Transfer via paths", "路径迁移")]:
+                  evaluateClaims(list).transfer + "/" + transferQueries.length,
                 [t("Valid ratio", "有效比例")]: (
                   valid.length / list.length
                 ).toFixed(2),
@@ -293,6 +351,31 @@ function Coherence() {
           </div>
         ))}
       </div>
+      <p>
+        {t(
+          "These ratios score a graph lookup rule. Retrieval checks for a direct claim. Transfer follows chains. Your own responses are recorded separately below.",
+          "这些比例评估图检索规则。检索检查直接关系，迁移检查有向路径。下方单独评估你的回答。",
+        )}
+      </p>
+      <details>
+        <summary>{t("Inspect the answer key", "查看答案表")}</summary>
+        {[recallQueries, transferQueries].map((xs, k) => (
+          <div className="panel" key={k}>
+            {xs.map(([a, b, actual]) => (
+              <p key={a + "-" + b}>
+                {names[a]} → {names[b]}? {actual ? "✓" : "×"} · A / B{" "}
+                {[valid, [...valid, ...wrong.slice(0, extra)]]
+                  .map((list) =>
+                    evaluateClaims(list)[k ? "derived" : "direct"][a][b]
+                      ? "✓"
+                      : "×",
+                  )
+                  .join(" / ")}
+              </p>
+            ))}
+          </div>
+        ))}
+      </details>
       {extra > 5 && <em>{t("Coherence is not truth.", "连贯不等于真理。")}</em>}
       {[
         t(
@@ -408,6 +491,8 @@ function Generalize() {
             <Stats
               data={{
                 [t("Features", "特征")]: xs.length + " / 10",
+                [t("Compression", "压缩倍数")]:
+                  (10 / xs.length).toFixed(2) + "×",
                 [t("Training", "训练")]: r.training,
                 [t("Test", "测试")]: r.test,
                 [t("Relevant inputs lost", "丢失的相关输入")]: r.lost,
@@ -423,7 +508,8 @@ function Generalize() {
 function Analogy() {
   const t = useT(),
     [domain, set] = useState("1"),
-    [answers, change] = useState(["", "", ""]);
+    [answers, change] = useState(["", "", ""]),
+    [links, link] = useState(["", ""]);
   const systems = t(
     "Water|Circuit|Transport|Finance|Information",
     "水流|电路|交通|金融|信息",
@@ -444,6 +530,7 @@ function Analogy() {
         set={(v) => {
           set(v);
           change(["", "", ""]);
+          link(["", ""]);
         }}
       />
       <p>
@@ -453,6 +540,29 @@ function Analogy() {
         )}
       </p>
       <div className="grid3">
+        <p className="notice md:col-span-3">
+          {
+            [
+              "",
+              t(
+                "Compare a single circuit branch under steady flow. The supply maintains a potential difference and charge circulates.",
+                "只比较稳态电路的一条支路。电源维持电势差，电荷在回路中循环。",
+              ),
+              t(
+                "Use one route with no intermediate stops or changes in vehicle count.",
+                "只考虑无中转且车辆数不变的一条路线。",
+              ),
+              t(
+                "Use a single settled payment, with no fees or credit creation.",
+                "只考虑单笔已结算支付，忽略手续费与信用创造。",
+              ),
+              t(
+                "Trace one message along a lossless channel without duplication.",
+                "追踪一条经过无损信道且没有复制的消息。",
+              ),
+            ][+domain]
+          }
+        </p>
         {roles[0].map((name, i) => (
           <Pick
             label={name + " →"}
@@ -469,28 +579,44 @@ function Analogy() {
           />
         ))}
       </div>
+      <div className="grid2">
+        {links.map((value, i) => (
+          <Pick
+            key={i}
+            label={roles[0][i] + " → " + roles[0][i + 1]}
+            value={value}
+            items={[
+              ["", "—"],
+              ...[1, 0].map((j): [string, string] => [
+                String(j),
+                roles[+domain][j] + " → " + roles[+domain][j + 1],
+              ]),
+            ]}
+            set={(v) => link(links.map((s, k) => (i === k ? v : s)))}
+          />
+        ))}
+      </div>
       <div className="notice">
-        {answers.some((x) => !x)
-          ? t(
-              "Similar names would be surface evidence only. Match the relationships.",
-              "相似名称仅是表面相似。请匹配关系。",
-            )
-          : answers.join("") === "012"
-            ? t(
-                "Structural correspondence. Both directed relations survive.",
-                "结构对应。两条有向关系均保留。",
-              )
-            : new Set(answers).size < 3
-              ? t("Invalid one-to-one mapping.", "无效的一一映射。")
-              : answers.join("").match(/01|12/)
-                ? t(
-                    "Partial relational match. One transition survives.",
-                    "部分关系相似，保留一个转移。",
-                  )
-                : t(
-                    "No directed relationship is preserved.",
-                    "未保留有向关系。",
-                  )}
+        {
+          {
+            unfinished: t(
+              "Matching words only suggests surface similarity. Map the three roles and both directed relations.",
+              "词语相似仅表示表面相似。匹配三个角色与两条有向关系。",
+            ),
+            structural: t(
+              "Structural correspondence. Both directed relations survive.",
+              "结构对应。两条有向关系均保留。",
+            ),
+            partial: t(
+              "Relational similarity. One directed link survives.",
+              "关系相似。一条有向边被保留。",
+            ),
+            invalid: t(
+              "Invalid mapping. Check distinct roles and direction.",
+              "映射无效。请检查角色是否唯一以及关系方向。",
+            ),
+          }[correspondence(answers, links)]
+        }
       </div>
     </div>
   );
@@ -541,7 +667,25 @@ function Hunter() {
       {a >= 0 && (
         <output>
           {a === i % 2 ? "✓" : "×"} {q[1 + (i % 2)]} ·{" "}
-          {t("preserved", "保持不变")}
+          {t("preserved", "保持不变")} ·{" "}
+          {
+            [
+              t("Renaming changes no endpoint pair.", "重命名不改变端点对。"),
+              t("Rotation is an isometry.", "旋转保持距离。"),
+              t(
+                "Subtracting a common offset cancels in differences.",
+                "相同偏移量在差值中抵消。",
+              ),
+              t(
+                "The classifier never reads those columns.",
+                "分类器不读取这些列。",
+              ),
+              t(
+                "Both evaluate to 10 by distribution.",
+                "分配律使两式的值均为 10。",
+              ),
+            ][i]
+          }
         </output>
       )}
       <button

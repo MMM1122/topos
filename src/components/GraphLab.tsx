@@ -16,6 +16,9 @@ import {
   barcode,
   components,
   compress,
+  expand,
+  propagate,
+  lossReport,
   edge,
   isomorphic,
   key,
@@ -55,17 +58,97 @@ function Properties({ g }: { g: Graph }) {
   );
 }
 function nextId(g: Graph) {
-  return 1 + Math.max(-1, ...g.nodes.map((v) => v.id));
+  return (
+    1 +
+    Math.max(
+      -1,
+      ...g.nodes.map((v) => v.id),
+      ...(g.folds ?? []).flatMap((f) => f.members.map((v) => v.id)),
+    )
+  );
+}
+function Matrix({
+  g,
+  hide,
+  selected = [],
+  select,
+}: {
+  g: Graph;
+  hide: boolean;
+  selected?: number[];
+  select?: (ids: number[]) => void;
+}) {
+  const t = useT();
+  const weights = new Map(g.edges.map((e) => [key(e.a, e.b), e.w]));
+  const name = (id: number) => "v" + (id + 1);
+  return (
+    <div className="scroll matrix">
+      <table>
+        <caption>
+          {t(
+            "Weighted adjacency · a dot means no edge",
+            "加权邻接矩阵 · 点表示无边",
+          )}
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">W</th>
+            {g.nodes.map((v) => (
+              <th key={v.id} scope="col">
+                {!hide && name(v.id)}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {g.nodes.map(({ id: a }) => (
+            <tr key={a}>
+              <th scope="row">{!hide && name(a)}</th>
+              {g.nodes.map(({ id: b }) => {
+                const value = weights.get(key(a, b));
+                const label = value?.toFixed(2) ?? (a === b ? "—" : "·");
+                return (
+                  <td key={b}>
+                    {select ? (
+                      <button
+                        aria-label={name(a) + " × " + name(b)}
+                        aria-pressed={
+                          selected.includes(a) && selected.includes(b)
+                        }
+                        className={value ? "" : "muted"}
+                        onClick={() => select(a === b ? [a] : [a, b])}
+                      >
+                        {label}
+                      </button>
+                    ) : (
+                      label
+                    )}
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
 }
 export function Editor({
   mode = "edit",
+  onGraph,
 }: {
   mode?: "edit" | "chunk" | "sculpt";
+  onGraph?: (g: Graph) => void;
 }) {
   const t = useT(),
     save = useLab((s) => s.save);
   const [frames, record] = useState(() => [
-      { g: sample(), label: t("Original graph", "原图"), constraint: true },
+      {
+        g: sample(),
+        label: t("Original graph", "原图"),
+        constraint: true,
+        matrix: false,
+      },
     ]),
     [at, seek] = useState(0);
   const [preview, setPreview] = useState<Graph | null>(null);
@@ -90,13 +173,20 @@ export function Editor({
     locked = g.nodes.some((v) => v.pinned && sel.includes(v.id));
   const has = two && g.edges.some((e) => key(a, b) === key(e.a, e.b));
   const allowMerge = sel.length >= 2 && !locked,
-    contracted = frames
-      .slice(0, at + 1)
-      .findLastIndex(
-        (x) =>
-          x.label === t("Abstract", "抽象") ||
-          ["Abstract", "抽象"].includes(x.label),
-      );
+    contracted = g.folds?.length ?? 0;
+  const fold = g.folds?.at(-1);
+  const hidden = g.folds?.flatMap((f) => f.members.map((v) => v.id)) ?? [];
+  const expandable =
+    fold &&
+    !g.nodes.some(
+      (n) =>
+        n.pinned &&
+        (n.id === fold.id ||
+          g.edges.some((e) => key(e.a, e.b) === key(fold.id, n.id))),
+    );
+  useEffect(() => {
+    onGraph?.(frame.g);
+  }, [frame.g, onGraph]);
   useEffect(() => {
     if (playing) {
       const timer = setInterval(() => {
@@ -113,8 +203,16 @@ export function Editor({
     mark(false);
     setPreview(null);
   }
-  function add(next: Graph, label: string, constraint = frame.constraint) {
-    record([...frames.slice(0, at + 1), { g: next, label, constraint }]);
+  function add(
+    next: Graph,
+    label: string,
+    constraint = frame.constraint,
+    matrix = frame.matrix,
+  ) {
+    record([
+      ...frames.slice(0, at + 1),
+      { g: next, label, constraint, matrix },
+    ]);
     from(Math.min(at, other));
     go(at + 1);
   }
@@ -155,6 +253,7 @@ export function Editor({
     });
     add(
       {
+        ...g,
         nodes: [...g.nodes, { id, x: v.x > 560 ? v.x - 58 : v.x + 58, y: v.y }],
         edges: [...edges, edge(a, id, w)],
       },
@@ -184,7 +283,16 @@ export function Editor({
           max={frames.length - 1}
           step={1}
         />
-        <Network g={frames[Math.min(other, frames.length - 1)].g} />
+        {frames[other].matrix ? (
+          <Matrix g={frames[other].g} hide={hide} />
+        ) : (
+          <Network
+            g={frames[other].g}
+            hide={hide}
+            weights={weights}
+            colors={colors ? components(frames[other].g).colors : undefined}
+          />
+        )}
         <div className="row">
           {(["n", "m", "count", "rank", "density", "cc"] as const).map(
             (k, i) => (
@@ -229,10 +337,15 @@ export function Editor({
               "Select two or more vertices. Collapse them, then expand to recover the original relationships.",
               "选择至少两个顶点，合并后可展开以恢复原关系。",
             )
-          : t(
-              "Click to select vertices. Dragging changes their positions only.",
-              "点击选择顶点。拖动仅改变位置。",
-            )}
+          : frame.matrix
+            ? t(
+                "Select a cell to edit that pair. Select a diagonal cell to work on one vertex.",
+                "点击单元格可编辑一对顶点，点击对角线单元格可选择单个顶点。",
+              )
+            : t(
+                "Click to select vertices. Dragging changes their positions only.",
+                "点击选择顶点。拖动仅改变位置。",
+              )}
       </p>
       <div className="row spread">
         <span className="mono">
@@ -262,10 +375,11 @@ export function Editor({
             </button>
             <button
               className="btn"
-              disabled={!any || frozen}
+              disabled={!any || frozen || sel.some((id) => hidden.includes(id))}
               onClick={() =>
                 add(
                   {
+                    ...g,
                     nodes: g.nodes.filter((v) => !sel.includes(v.id)),
                     edges: g.edges.filter(
                       (e) => !sel.includes(e.a) && !sel.includes(e.b),
@@ -297,7 +411,7 @@ export function Editor({
             </button>
             <button
               className="btn"
-              disabled={!single || frozen}
+              disabled={!single || frozen || hidden.includes(a)}
               onClick={split}
             >
               {t("Split", "拆分")}
@@ -327,14 +441,37 @@ export function Editor({
         </button>
         <button
           className="btn"
-          disabled={contracted < 1}
-          onClick={() => go(contracted - 1)}
+          disabled={!expandable}
+          onClick={() => add(expand(g), t("Expand", "展开"))}
         >
           {t("Expand", "展开")}
         </button>
       </div>
+      {fold && (
+        <p>
+          {t(
+            "Expand restores the most recent group. New links attach to its first member. Changed weights apply to every merged link.",
+            "展开恢复最近的组。新边连接到首个成员，修改的权重应用于所有合并的边。",
+          )}
+        </p>
+      )}
       {sculpt && (
         <>
+          <button
+            className="btn"
+            disabled={!g.nodes.some((n) => n.activation)}
+            onClick={() =>
+              add(propagate(g), t("Spread activation", "传播激活"))
+            }
+          >
+            {t("Spread activation", "传播激活")}
+          </button>
+          <p>
+            {t(
+              "Each step retains 45% of current activity and adds normalized weighted input from neighbors. Frozen nodes stay fixed.",
+              "每一步保留当前激活的 45%，并加入相邻节点的归一化加权输入。冻结节点保持不变。",
+            )}
+          </p>
           <div className="row choices">
             {[1, 0].map((v, i) => (
               <button
@@ -353,7 +490,24 @@ export function Editor({
             ))}
             <button
               className="btn"
-              disabled={g.nodes.some((v) => v.pinned)}
+              onClick={() =>
+                add(
+                  g,
+                  frame.matrix
+                    ? t("Node-link diagram", "节点连线图")
+                    : t("Adjacency matrix", "邻接矩阵"),
+                  frame.constraint,
+                  !frame.matrix,
+                )
+              }
+            >
+              {frame.matrix
+                ? t("Switch to graph", "切换至图")
+                : t("Switch to matrix", "切换至矩阵")}
+            </button>
+            <button
+              className="btn"
+              disabled={frame.matrix || g.nodes.some((v) => v.pinned)}
               onClick={() => {
                 const layout = ring(g.nodes.length);
                 add(
@@ -390,8 +544,12 @@ export function Editor({
       )}
       <div className="stack sm">
         {[
-          [colors, color, t("Color components", "标出连通分量")],
-          [weights, show, t("Show weights", "显示权重")],
+          ...(!frame.matrix || (compare && !frames[other].matrix)
+            ? [
+                [colors, color, t("Color components", "标出连通分量")],
+                [weights, show, t("Show weights", "显示权重")],
+              ]
+            : []),
           [hide, labels, t("Hide labels", "隐藏标签")],
           [compare, setCompare, t("Compare snapshots", "比较快照")],
         ].map(([value, set, name]) => (
@@ -492,41 +650,86 @@ export function Editor({
           onChange={(e) => go(+e.target.value)}
         />
       )}
+      {frames.length > 1 && (
+        <details>
+          <summary>
+            {t("Operation history", "操作历史")} · {frames.length - 1}
+          </summary>
+          <div className="records stack sm">
+            {frames.map((f, j) => (
+              <button key={j} aria-pressed={j === at} onClick={() => go(j)}>
+                {j} · {f.label} · {f.g.nodes.length} V / {f.g.edges.length} E
+              </button>
+            ))}
+          </div>
+        </details>
+      )}
       <div className={compare ? "grid2" : ""}>
         <div
+          className="min-w-0"
           onPointerUp={() => {
             if (preview) add(preview, t("Deform", "变形"));
           }}
           onPointerCancel={() => setPreview(null)}
         >
-          <Network
-            g={g}
-            colors={colors ? components(g).colors : undefined}
-            hide={hide}
-            weights={weights}
-            selected={sel}
-            pick={(id) =>
-              choose(
-                sel.includes(id) ? sel.filter((n) => n !== id) : [...sel, id],
-              )
-            }
-            move={
-              chunk
-                ? undefined
-                : (id, x, y) => {
-                    if (!g.nodes.find((v) => v.id === id)?.pinned)
-                      setPreview({
-                        ...g,
-                        nodes: g.nodes.map((v) =>
-                          v.id === id ? { ...v, x, y } : v,
-                        ),
-                      });
-                  }
-            }
-          />
+          {frame.matrix ? (
+            <Matrix g={g} hide={hide} selected={sel} select={choose} />
+          ) : (
+            <Network
+              g={g}
+              colors={colors ? components(g).colors : undefined}
+              hide={hide}
+              weights={weights}
+              selected={sel}
+              pick={(id) =>
+                choose(
+                  sel.includes(id) ? sel.filter((n) => n !== id) : [...sel, id],
+                )
+              }
+              move={
+                chunk
+                  ? undefined
+                  : (id, x, y) => {
+                      if (!g.nodes.find((v) => v.id === id)?.pinned)
+                        setPreview({
+                          ...g,
+                          nodes: g.nodes.map((v) =>
+                            v.id === id ? { ...v, x, y } : v,
+                          ),
+                        });
+                    }
+              }
+            />
+          )}
         </div>
         {compare && compareGraphs()}
       </div>
+      {sculpt && (
+        <div className="row">
+          <span className="mono">{t("Activation", "激活度")}</span>
+          {g.nodes.map((n) => (
+            <span key={n.id}>
+              {!hide && "v" + (n.id + 1)}{" "}
+              <output>{(n.activation ?? 0).toFixed(2)}</output>
+            </span>
+          ))}
+        </div>
+      )}
+      {chunk && contracted > 0 && (
+        <details>
+          <summary>{t("Inspect edge loss", "检查边损失")}</summary>
+          {lossReport(original, g).map((e) => (
+            <p key={key(e.a, e.b)}>
+              v{e.a + 1}—v{e.b + 1} · {e.w.toFixed(2)} ·{" "}
+              {e.state === "internal"
+                ? t("internal", "内部")
+                : e.state === "parallel"
+                  ? t("merged parallel link", "合并的平行边")
+                  : t("retained", "保留")}
+            </p>
+          ))}
+        </details>
+      )}
       {chunk ? (
         <>
           <Stats
@@ -626,10 +829,9 @@ function Deform() {
     </Workspace>
   );
 }
-function Persistent() {
+function Persistent({ g }: { g: Graph }) {
   const t = useT(),
     [threshold, set] = useState(0.5),
-    g = sample(),
     filtered = { ...g, edges: g.edges.filter((e) => e.w <= threshold) },
     bars = barcode(g);
   return (
@@ -652,11 +854,14 @@ function Persistent() {
       }
     >
       <Network g={filtered} colors={components(filtered).colors} />
-      <svg viewBox="0 0 680 190" className="board">
+      <svg
+        viewBox={"0 0 680 " + Math.max(75, 30 + bars.length * 18)}
+        className="board"
+      >
         {bars.map((d, i) => (
           <g key={i}>
             <text x={24} y={24 + i * 18} fill="#a7dcd5">
-              {i + 1}
+              {g.nodes[i].id + 1}
             </text>
             <line
               x1={46}
@@ -668,7 +873,10 @@ function Persistent() {
             />
           </g>
         ))}
-        <path d={"M" + (46 + threshold * 600) + " 4v178"} stroke="white" />
+        <path
+          d={"M" + (46 + threshold * 600) + " 4v" + (bars.length * 18 + 6)}
+          stroke="white"
+        />
       </svg>
     </Workspace>
   );
@@ -676,16 +884,19 @@ function Persistent() {
 function Detective() {
   const t = useT(),
     [n, next] = useState(2),
+    [large, toggle] = useState(false),
     [guess, answer] = useState<boolean | null>(null);
-  const g = sample(),
+  const g = large
+      ? { nodes: ring(14), edges: range(14).map((i) => edge(i, (i + 1) % 14)) }
+      : sample(),
     r = random(n),
-    order = range(9);
-  for (let i = 8; i > 0; i--) {
+    order = range(g.nodes.length);
+  for (let i = order.length - 1; i > 0; i--) {
     const j = Math.floor(r() * (i + 1));
     [order[i], order[j]] = [order[j], order[i]];
   }
   const h = {
-    nodes: ring(9),
+    nodes: ring(order.length),
     edges: g.edges.map((e, i) =>
       edge(order[e.a], order[i === 0 && r() < 0.5 ? 5 : e.b]),
     ),
@@ -703,10 +914,28 @@ function Detective() {
         <Network g={g} />
         <Network g={h} />
       </div>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={large}
+          onChange={(e) => {
+            toggle(e.target.checked);
+            answer(null);
+          }}
+        />
+        {t(
+          "Large graph · preliminary signatures only",
+          "大图 · 仅初步结构签名",
+        )}
+      </label>
       <div className="row">
         {[true, false].map((v) => (
           <button key={String(v)} className="btn" onClick={() => answer(v)}>
-            {v ? t("Isomorphic", "同构") : t("Different", "不同构")}
+            {v
+              ? large
+                ? t("Signatures match", "签名相符")
+                : t("Isomorphic", "同构")
+              : t("Different", "不同构")}
           </button>
         ))}
         <button
@@ -721,24 +950,30 @@ function Detective() {
       </div>
       {guess !== null && (
         <div className="notice">
-          {guess === same
+          {guess === (same ?? true)
             ? t("Correct. ", "正确。")
             : t("Try again. ", "再试一次。")}
-          {same
+          {same === null
             ? t(
-                "A bijection preserves adjacency despite the layout.",
-                "存在保持邻接性的双射，布局无关紧要。",
+                "Vertex count, edge count, degree sequence and component count agree. Isomorphism remains undecided.",
+                "点数、边数、度序列与分量数一致。同构性仍然未知。",
               )
-            : t(
-                "No adjacency-preserving bijection exists.",
-                "不存在保持邻接性的双射。",
-              )}
+            : same
+              ? t(
+                  "A bijection preserves adjacency despite the layout.",
+                  "存在保持邻接性的双射，布局无关紧要。",
+                )
+              : t(
+                  "No adjacency-preserving bijection exists.",
+                  "不存在保持邻接性的双射。",
+                )}
         </div>
       )}
     </div>
   );
 }
 export function Topology() {
+  const [graph, track] = useState(sample);
   const t = useT(),
     [i, set] = useState(0);
   return (
@@ -752,14 +987,14 @@ export function Topology() {
         onChange={set}
       />
       <div hidden={i !== 0}>
-        <Editor />
+        <Editor onGraph={track} />
       </div>
       {
         [
           null,
           <Deform key={1} />,
           <Detective key={2} />,
-          <Persistent key={3} />,
+          <Persistent key={3} g={graph} />,
         ][i]
       }
     </>

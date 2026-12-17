@@ -1,7 +1,8 @@
 import { type Config, trial, plan } from "../lib/arena";
 let paused = false,
   index = 0,
-  config: Config;
+  config: Config,
+  timer: ReturnType<typeof setTimeout>;
 function step() {
   if (paused) return;
   const { settings, agent, seed, held, condition, total } = plan(config, index);
@@ -11,11 +12,13 @@ function step() {
   }
   postMessage({ row: trial(settings, agent, seed, held, condition) });
   index++;
-  setTimeout(step, 0);
+  timer = setTimeout(step, 0);
 }
 onmessage = ({ data }) => {
-  if (data === "pause") paused = true;
-  else if (data === "resume") {
+  if (data === "pause") {
+    paused = true;
+    clearTimeout(timer);
+  } else if (data === "resume") {
     if (paused) {
       paused = false;
       step();

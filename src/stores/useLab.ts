@@ -14,6 +14,9 @@ export type Entry = {
   hypothesis?: string;
   source?: string;
   target?: string;
+  links?: { target: string; relation: string }[];
+  evidence?: Record<string, string>;
+  createdAt?: string;
   relation?: string;
   extra?: Record<string, string>;
   date: string;
@@ -51,7 +54,13 @@ export const useLab = create<State>()(
           : [];
         set({
           entries: [
-            { ...entry, date: new Date().toISOString(), history },
+            {
+              ...entry,
+              createdAt:
+                old?.createdAt || old?.date || new Date().toISOString(),
+              date: new Date().toISOString(),
+              history,
+            },
             ...get().entries.filter((e) => e.id !== entry.id),
           ],
         });

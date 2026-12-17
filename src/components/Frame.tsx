@@ -29,6 +29,22 @@ export function Frame({
       </div>
       <h1>{t(en, cn)}</h1>
       {q && <p className="lede">{t(q, cq)}</p>}
+      {!lab && (
+        <nav
+          className="row research-nav"
+          aria-label={t("Research center", "研究中心")}
+        >
+          {research.map(([slug, english, chinese], i) => (
+            <Link
+              key={slug}
+              aria-current={i === id ? "page" : undefined}
+              href={"/research/" + slug}
+            >
+              {t(english, chinese)}
+            </Link>
+          ))}
+        </nav>
+      )}
       {children}
       <div className="row spread related">
         <Link href={lab ? "/theory" : "/lab/meta-reasoning"}>

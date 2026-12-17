@@ -8,7 +8,14 @@ export type Vertex = {
   group?: number;
 };
 export type Edge = { a: number; b: number; w: number; type?: string };
-export type Graph = { nodes: Vertex[]; edges: Edge[] };
+type Fold = {
+  id: number;
+  members: Vertex[];
+  links: Edge[];
+  cx: number;
+  cy: number;
+};
+export type Graph = { nodes: Vertex[]; edges: Edge[]; folds?: Fold[] };
 export const range = (n: number) => Array.from({ length: n }, (_, i) => i);
 export function random(seed: number) {
   let s = seed | 0;
@@ -183,7 +190,16 @@ export function compress(g: Graph, ids: number[]) {
     if (a !== b && (!edges.has(k) || edges.get(k)!.w > e.w))
       edges.set(k, { ...e, a, b });
   }
-  return { nodes, edges: [...edges.values()] };
+  const center = nodes.at(-1)!;
+  const links = g.edges.filter((e) => ids.includes(e.a) || ids.includes(e.b));
+  return {
+    nodes,
+    edges: [...edges.values()],
+    folds: [
+      ...(g.folds ?? []),
+      { id, members: group, links, cx: center.x, cy: center.y },
+    ],
+  };
 }
 export function isomorphic(a: Graph, b: Graph): boolean | null {
   if (a.edges.length !== b.edges.length || a.nodes.length !== b.nodes.length)
@@ -244,4 +260,79 @@ export function percolate(
       if (replace < noise ? r < 0.5 : u < p) edges.push(edge(a, b));
     }
   return { nodes, edges };
+}
+
+// Expand in reverse contraction order. Preserve independent edits, propagate
+// new weights across parallel edges and attach new links to the representative.
+export function expand(g: Graph): Graph {
+  const f = g.folds?.at(-1);
+  if (!f) return g;
+  const v = g.nodes.find((n) => n.id === f.id);
+  if (!v || v.pinned) return g;
+  const inside = new Set(f.members.map((n) => n.id));
+  const members = f.members.map((n) => ({
+    ...n,
+    x: Math.max(24, Math.min(656, n.x + v.x - f.cx)),
+    y: Math.max(24, Math.min(382, n.y + v.y - f.cy)),
+    activation: v.activation ?? n.activation,
+  }));
+  const nodes = [...g.nodes.filter((n) => n !== v), ...members].sort(
+    (a, b) => a.id - b.id,
+  );
+  const edges = f.links.filter((e) => inside.has(e.a) && inside.has(e.b));
+  for (const e of g.edges) {
+    if (e.a !== f.id && e.b !== f.id) {
+      edges.push(e);
+      continue;
+    }
+    const neighbor = e.a === f.id ? e.b : e.a;
+    const originals = f.links.filter(
+      (link) => link.a === neighbor || link.b === neighbor,
+    );
+    if (!originals.length) {
+      edges.push(e);
+      continue;
+    }
+    const same = Math.min(...originals.map((l) => l.w)) === e.w;
+    edges.push(...originals.map((link) => (same ? link : { ...link, w: e.w })));
+  }
+  return { nodes, edges, folds: g.folds!.slice(0, -1) };
+}
+export function propagate(g: Graph): Graph {
+  const adj = adjacent(g),
+    activity = new Map(g.nodes.map((n) => [n.id, n.activation ?? 0]));
+  const nodes = g.nodes.map((n) => {
+    if (n.pinned) return n;
+    let input = 0,
+      total = 0;
+    for (const [id, w] of adj.get(n.id)!) {
+      input += w * activity.get(id)!;
+      total += w;
+    }
+    return {
+      ...n,
+      activation:
+        0.45 * activity.get(n.id)! + (0.55 * input) / Math.max(1, total),
+    };
+  });
+  return { ...g, nodes };
+}
+export function lossReport(original: Graph, compressed: Graph) {
+  const target = (id: number) =>
+    compressed.folds?.reduce(
+      (n, f) => (f.members.some((m) => m.id === n) ? f.id : n),
+      id,
+    ) ?? id;
+  const winners = new Set<string>();
+  const result = new Map<Edge, string>();
+  for (const e of [...original.edges].sort((a, b) => a.w - b.w)) {
+    const a = target(e.a),
+      b = target(e.b),
+      pair = key(a, b);
+    const state =
+      a === b ? "internal" : winners.has(pair) ? "parallel" : "retained";
+    winners.add(pair);
+    result.set(e, state);
+  }
+  return original.edges.map((e) => ({ ...e, state: result.get(e)! }));
 }

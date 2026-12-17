@@ -1,8 +1,8 @@
 "use client";
 import { useEffect, useState } from "react";
 import { sample, range } from "@/lib/graph";
-import { params, activate } from "@/lib/models";
-import { useT } from "@/stores/useLab";
+import { params, activate, classifyWindow } from "@/lib/models";
+import { useT, download } from "@/stores/useLab";
 import { Network, Plot, Slider, Workspace } from "./ui";
 const graph = sample();
 function init(initial: number) {
@@ -45,6 +45,8 @@ export function Dynamics() {
     }
   }, [p, running, internal]);
   const { x, y, t: clock } = data.at(-1)!;
+  const period = classifyWindow(data.map((row) => row.x)),
+    mean = (xs: number[]) => xs.reduce((s, x) => s + x, 0) / xs.length;
   return (
     <Workspace
       controls={
@@ -63,6 +65,38 @@ export function Dynamics() {
               {t("Reset", "重置")}
             </button>
           </div>
+          <button
+            className="btn"
+            disabled={running}
+            onClick={() =>
+              update([
+                ...data.slice(-149),
+                {
+                  x: activate(graph, x, p, clock, internal),
+                  y: activate(graph, y, p, clock, internal),
+                  t: clock + 1,
+                },
+              ])
+            }
+          >
+            {t("Single step", "单步更新")}
+          </button>
+          <button
+            className="btn"
+            onClick={() =>
+              download(
+                "activation.json",
+                JSON.stringify(
+                  { parametersAtExport: p, internal, data },
+                  null,
+                  2,
+                ),
+                "application/json",
+              )
+            }
+          >
+            {t("Export trajectories", "导出轨迹")}
+          </button>
           <label className="check">
             <input
               type="checkbox"
@@ -88,6 +122,21 @@ export function Dynamics() {
         </>
       }
     >
+      <div className="row spread">
+        <span className="mono">
+          {t("Recent pattern", "近期模式")} ·{" "}
+          {period === 0
+            ? t("Collecting 12 steps", "收集 12 步")
+            : period < 0
+              ? t("Changing", "变化中")
+              : period === 1
+                ? t("Nearly constant", "近似恒定")
+                : t("Period", "周期") + " " + period}
+        </span>
+        <span className="caption">
+          {t("Last 8 comparisons · tolerance", "最近 8 次比较 · 容差")} 10⁻⁵
+        </span>
+      </div>
       <Network
         g={{
           ...graph,
@@ -103,6 +152,21 @@ export function Dynamics() {
         rows={data.map((d) => ({ x: d.t, v1: d.x[0], v4: d.x[3], v7: d.x[6] }))}
         series={["v1", "v4", "v7"]}
       />
+      <Plot
+        rows={data.map((d) => ({
+          x: d.t,
+          A: mean(d.x.slice(0, 4)),
+          B: mean(d.x.slice(4)),
+          Δ: Math.hypot(...d.x.map((v, i) => v - d.y[i])),
+        }))}
+        series={["A", "B", "Δ"]}
+      />
+      <p>
+        {t(
+          "A and B show cluster means. A detected period matches only the recent window. A longer run may change the classification.",
+          "A 与 B 表示簇均值。检测到的周期仅适用于近期窗口，更长的运行可能改变分类。",
+        )}
+      </p>
       <p>
         {t(
           "A synchronous sigmoid update combines weighted neighbors, self feedback, input at v1 and a threshold. Between-group edges inhibit. Δ compares two trajectories started 0.001 apart with identical noise. Oscillations and fixed points describe this model only.",

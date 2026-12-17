@@ -88,3 +88,18 @@ export function boundary(amount: number, mode: number) {
       : [340 + r * c, 205 + r * s];
   });
 }
+
+export function classifyWindow(xs: number[][], epsilon = 0.00001) {
+  const gap = (a: number[], b: number[]) =>
+    Math.max(...a.map((v, i) => Math.abs(v - b[i])));
+  if (xs.length < 12) return 0;
+  for (let lag = 1; lag <= 4; lag++) {
+    if (
+      xs
+        .slice(-8)
+        .every((row, i) => gap(row, xs[xs.length - 8 + i - lag]) < epsilon)
+    )
+      return lag;
+  }
+  return -1;
+}

@@ -21,6 +21,9 @@ export const defaults = {
   trials: 8,
   agents: [...agents] as Agent[],
   search: "BFS",
+  lambda: 1,
+  localWidth: 6,
+  artificial: true,
   question: "",
   hypothesisId: "",
   variable: "agent",
@@ -28,7 +31,8 @@ export const defaults = {
   metric: "operations",
 };
 export type Config = typeof defaults;
-export const version = "1.1.0";
+export const version = "2.0.0";
+export const environmentVersion = "1.1.0";
 export type World = Graph & {
   goal: number;
   groups: number[];
@@ -155,7 +159,18 @@ export function trial(
   let path: number[] = [],
     status: "completed" | "failed" | "budget_exceeded" = "failed";
   const visited: number[] = [],
-    decisions: { at: number; voc: number }[] = [];
+    macro: number[] = [],
+    changes: { at: number; operation: string; work: number }[] = [];
+  const decisions: {
+    at: number;
+    voc: number;
+    estimate: number;
+    price: number;
+    uncertainty: number;
+    growth: number;
+  }[] = [];
+  const event = (operation: string) =>
+    changes.push({ at: expanded, operation, work: operations });
   const stop = new Error("budget");
   function charge(cost = 1, pre = false) {
     const spent = Math.min(cost, c.budget - operations);
@@ -163,86 +178,177 @@ export function trial(
     if (pre) transform += spent;
     if (cost > spent) throw stop;
   }
+  // Build the public quotient and explicitly pay for refining it into a walk.
+  // For clusters, each block contains a backbone. For variants, every site
+  // edge contains a matching. The fallback handles an unliftable macro path.
   function hierarchy() {
     charge(c.cost, true);
     restructures++;
-    const compressed = new Map<number, Set<number>>();
+    event(w.copies === 1 ? "abstract" : "drop-variant");
+    const graph = new Map<number, Set<number>>();
+    const long: [number, number][] = [];
+    function include(a: number, b: number) {
+      if (!graph.has(a)) graph.set(a, new Set());
+      if (!graph.has(b)) graph.set(b, new Set());
+      graph.get(a)!.add(b);
+      graph.get(b)!.add(a);
+    }
     for (const e of w.edges) {
       charge(1, true);
       const a = w.groups[e.a],
         b = w.groups[e.b];
       if (a === b) continue;
-      if (!compressed.has(a)) compressed.set(a, new Set());
-      if (!compressed.has(b)) compressed.set(b, new Set());
-      compressed.get(a)!.add(b);
-      compressed.get(b)!.add(a);
+      if (c.artificial && Math.abs(a - b) > 1) long.push([a, b]);
+      else include(a, b);
     }
-    const target = w.groups[w.goal],
-      dist = new Map([[target, 0]]),
-      q = [target];
+    // "Only neighboring IDs can communicate" is an optional planning
+    // assumption. A witnessed real edge falsifies it without editing the world.
+    if (long.length) {
+      charge(1, true);
+      restructures++;
+      event("relax");
+      for (const [a, b] of long) {
+        charge(1, true);
+        include(a, b);
+      }
+    }
+    const source = w.groups[0],
+      target = w.groups[w.goal],
+      q = [source],
+      parent = new Map<number, number>(),
+      seen = new Set(q);
+    charge(1, true);
     for (const a of q) {
       charge(1, true);
-      for (const b of compressed.get(a) ?? []) {
+      if (a === target) break;
+      for (const b of graph.get(a) ?? []) {
         charge(1, true);
-        if (!dist.has(b)) {
-          dist.set(b, dist.get(a)! + 1);
+        if (!seen.has(b)) {
+          charge(1, true);
+          seen.add(b);
+          parent.set(b, a);
           q.push(b);
         }
       }
     }
-    return dist;
+    if (!seen.has(target)) return [];
+    macro.push(...route(parent, target));
+    charge(macro.length, true);
+    const result = [0];
+    event("refine");
+    for (const [index, group] of macro.entries()) {
+      const next = macro[index + 1],
+        start = result.at(-1)!;
+      const queue = [start],
+        seen = new Set(queue),
+        prev = new Map<number, number>();
+      let end = -1;
+      charge(1, true);
+      for (const a of queue) {
+        charge();
+        expanded++;
+        visited.push(a);
+        if (next === undefined ? a >= w.goal : w.groups[a] === next) {
+          end = a;
+          break;
+        }
+        for (const b of adj.get(a)!.keys()) {
+          charge();
+          if (seen.has(b) || !(w.groups[b] === group || w.groups[b] === next))
+            continue;
+          charge();
+          prev.set(b, a);
+          seen.add(b);
+          queue.push(b);
+        }
+      }
+      if (end < 0) {
+        event("fallback");
+        return [];
+      }
+      const part = route(prev, end).slice(1);
+      charge(part.length, true);
+      result.push(...part);
+    }
+    return result;
   }
   try {
-    let layers = agent === "Structural" ? hierarchy() : null,
-      global = false,
+    let global = false,
       best = Infinity,
-      lastChange = -10;
+      lastChange = -10,
+      lastFrontier = 1,
+      attempted = false;
+    if (agent === "Structural") {
+      path = hierarchy();
+      attempted = true;
+    }
     const parent = new Map<number, number>(),
       g = new Map([[0, 0]]),
       closed = new Set<number>(),
       open = new Set([0]);
-    charge();
-    // Unit weights permit FIFO BFS or Dijkstra. For A*, a non-goal needs at least one more edge.
-    while (open.size) {
-      if (agent === "Meta" && !layers && expanded >= 3 && expanded % 3 === 0) {
-        charge(1);
-        const uncertainty = Math.min(1, repeats / (expanded + 1));
+    if (!path.length) charge();
+    while (!path.length && open.size) {
+      if (
+        agent === "Meta" &&
+        !attempted &&
+        expanded >= 3 &&
+        expanded % 3 === 0
+      ) {
+        charge();
+        const uncertainty = repeats / Math.max(1, repeats + expanded);
+        const growth = open.size - lastFrontier;
+        lastFrontier = open.size;
+        const expectedExpansions = Math.min(
+          w.nodes.length - closed.size,
+          open.size + Math.max(0, growth) + stale * 2,
+        );
         const estimate =
-          ((open.size + stale * 2) * (1 + uncertainty) * w.edges.length * 2) /
-          w.nodes.length;
-        const voc =
-          estimate -
+          expectedExpansions *
+          (1 + uncertainty) *
+          ((2 * w.edges.length) / w.nodes.length +
+            Math.min(open.size, c.localWidth));
+        const price =
+          c.lambda *
           (c.cost +
             w.edges.length +
             3 * (w.copies === 1 ? c.clusters : w.nodes.length / w.copies));
-        decisions.push({ at: expanded, voc });
-        if (voc > 0) layers = hierarchy();
+        const voc = estimate - price;
+        decisions.push({
+          at: expanded,
+          voc,
+          estimate,
+          price,
+          uncertainty,
+          growth,
+        });
+        if (voc > 0) {
+          attempted = true;
+          path = hierarchy();
+          if (path.length) break;
+        }
       }
-      if (
-        (agent === "Attention" || agent === "Meta") &&
-        !layers &&
-        expanded - lastChange >= 4 &&
-        (stale >= 3 || global)
-      ) {
+      const adaptive = agent === "Attention" || agent === "Meta";
+      if (adaptive && expanded - lastChange >= 4 && (stale >= 3 || global)) {
+        charge();
         global = !global;
         lastChange = expanded;
         switches++;
-        charge();
+        event(global ? "global" : "local");
       }
-      const priority = (i: number) => {
-        if (layers)
-          return layers.get(w.groups[i])! * (w.nodes.length + 1) + g.get(i)!;
-        if (agent === "Fixed" || global)
-          return (
-            g.get(i)! +
+      const priority = (i: number) =>
+        agent === "Fixed" || global || agent === "Structural"
+          ? g.get(i)! +
             Number(agent === "Fixed" && c.search === "A*" && i < w.goal)
-          );
-        return i >= w.goal ? -1 : w.cue[i] + g.get(i)! / w.nodes.length;
-      };
-      let a = open.values().next().value!;
+          : i >= w.goal
+            ? -1
+            : w.cue[i] + g.get(i)! / w.nodes.length;
+      let a = open.values().next().value!,
+        probes = 0;
       if (!(agent === "Fixed" && c.search === "BFS"))
         for (const i of open) {
+          if (adaptive && !global && probes >= c.localWidth) break;
           charge();
+          probes++;
           if (priority(i) < priority(a)) a = i;
         }
       charge();
@@ -251,7 +357,9 @@ export function trial(
       expanded++;
       visited.push(a);
       if (a >= w.goal) {
-        path = route(parent, a);
+        const candidate = route(parent, a);
+        charge(candidate.length - 1);
+        path = candidate;
         break;
       }
       if (w.cue[a] < best) {
@@ -281,7 +389,7 @@ export function trial(
     id: crypto.randomUUID(),
     createdAt: new Date().toISOString(),
     hypothesisId: c.hypothesisId || undefined,
-    environmentVersion: version,
+    environmentVersion,
     algorithmVersion: version,
     seed,
     configuration: c,
@@ -304,6 +412,8 @@ export function trial(
     path,
     visited,
     decisions,
+    macro,
+    changes,
   };
 }
 export type Result = ReturnType<typeof trial>;
