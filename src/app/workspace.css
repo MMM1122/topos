@@ -599,3 +599,120 @@ details[open] > summary {
     gap: 16px;
   }
 }
+
+.page .research-nav {
+  margin-top: 24px;
+  gap: 10px 20px;
+  flex-wrap: wrap;
+  font-size: 14px;
+}
+.page .research-nav a:not([aria-current]) {
+  color: var(--dim);
+}
+.research-links {
+  margin: 28px 0;
+}
+.page fieldset {
+  min-width: 0;
+}
+.page progress {
+  accent-color: var(--teal);
+}
+.study-session {
+  max-width: 680px;
+  margin: 32px auto;
+}
+.study-field {
+  max-height: 360px;
+}
+.study-session .btn.primary {
+  min-height: 56px;
+  font-size: 18px;
+}
+body:has(.study-session)
+  :is(header, footer, .research-nav, .related, .page > h1, .page > .eyebrow) {
+  display: none;
+}
+body:has(.study-session) .page {
+  padding: 12px 0;
+}
+.report-paper,
+.report-detail,
+.page .break-words,
+.page .break-all {
+  overflow-wrap: anywhere;
+}
+.paper-figure svg {
+  height: auto;
+  width: 100%;
+}
+@media (max-width: 920px) {
+  .workspace:has(.report-paper) aside {
+    order: -1;
+  }
+  .study-session {
+    margin-top: 8px;
+  }
+}
+@media print {
+  body:has(.report-paper) {
+    background: white !important;
+    color: black !important;
+  }
+  body:has(.report-paper)
+    :is(
+      header,
+      footer,
+      aside,
+      .screen-only,
+      .research-nav,
+      .eyebrow,
+      .related,
+      .page > h1
+    ) {
+    display: none !important;
+  }
+  body:has(.report-paper) .page {
+    width: 100%;
+    padding: 0;
+  }
+  body:has(.report-paper) .workspace {
+    display: block;
+  }
+  .report-paper * {
+    color: #111 !important;
+    background: white !important;
+  }
+  .report-paper .scroll {
+    overflow: visible;
+    max-height: none;
+  }
+  .report-paper table {
+    font-size: 7pt;
+    white-space: normal;
+    break-inside: avoid;
+  }
+  .report-paper :is(td, th) {
+    padding: 2px;
+  }
+  .report-paper .stats {
+    border: 1px solid #999;
+  }
+  .report-paper .paper-figure {
+    max-width: 680px;
+    break-inside: avoid;
+  }
+  .report-paper h2 {
+    font-size: 20pt;
+  }
+  .report-paper p {
+    font-size: 10pt;
+  }
+  .report-paper {
+    gap: 12px;
+  }
+  .report-paper .report-detail::details-content {
+    content-visibility: visible;
+    display: block;
+  }
+}

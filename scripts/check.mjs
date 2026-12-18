@@ -1,3 +1,4 @@
+import { researchChecks } from "./research.mjs";
 import { persistenceChecks } from "./persistence.mjs";
 import { workflows } from "./workflows.mjs";
 import { chromium } from "@playwright/test";
@@ -47,9 +48,17 @@ try {
       "meta-reasoning",
       "sculptor",
     ].map((x) => "/lab/" + x),
-    ...["library", "notebook", "hypotheses", "experiments"].map(
-      (x) => "/research/" + x,
-    ),
+    ...[
+      "library",
+      "notebook",
+      "hypotheses",
+      "experiments",
+      "learning",
+      "studies",
+      "analysis",
+      "team",
+      "reports",
+    ].map((x) => "/research/" + x),
   ];
   if (!process.env.SKIP_LAYOUT) {
     for (const path of routes) {
@@ -66,9 +75,17 @@ try {
       console.log(path, "OK");
     }
   }
-  if (!process.env.READ_ONLY)
-    await persistenceChecks({ page, goto, click, see, download });
   if (!process.env.READ_ONLY && !process.env.ONLY_PERSISTENCE) {
+    await page.setViewportSize({ width: 1350, height: 900 });
+    await researchChecks({ page, btn, click, see, goto, download });
+  }
+  if (!process.env.READ_ONLY && !process.env.ONLY_RESEARCH)
+    await persistenceChecks({ page, goto, click, see, download });
+  if (
+    !process.env.READ_ONLY &&
+    !process.env.ONLY_PERSISTENCE &&
+    !process.env.ONLY_RESEARCH
+  ) {
     await page.setViewportSize({ width: 1350, height: 900 });
     await goto("/");
     await click("Pause");

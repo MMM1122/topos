@@ -62,6 +62,10 @@ export function Arena() {
     "Fixed search|Adaptive attention|Structural reasoner|Meta-reasoner",
     "固定搜索|自适应注意力|结构推理|元推理",
   ).split("|");
+  const batchId =
+    !running && runs.length
+      ? batches.find((b) => b.rows[0]?.id === runs[0].id)?.id
+      : undefined;
   const row = runs[index],
     current = row?.configuration ?? c,
     g = world(current, row?.seed ?? c.seed);
@@ -488,6 +492,11 @@ export function Arena() {
               >
                 {t("Save run to notebook", "将运行保存到笔记本")}
               </button>
+              {batchId && (
+                <Link href={"/research/analysis#arena/" + batchId}>
+                  {t("Analyze paired results", "分析配对结果")} →
+                </Link>
+              )}
             </div>
             <div className="scroll">
               <table>

@@ -61,4 +61,9 @@ export const research = [
   ["hypotheses", "Hypotheses", "假说"],
   ["library", "Research Library", "研究文库"],
   ["notebook", "Notebook", "笔记本"],
+  ["learning", "Policy learning", "策略学习"],
+  ["studies", "Human studies", "参与者研究"],
+  ["analysis", "Analysis", "统计分析"],
+  ["team", "Collaboration", "协作"],
+  ["reports", "Reports", "研究报告"],
 ];

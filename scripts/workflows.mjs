@@ -253,6 +253,15 @@ export async function workflows({ page, goto, click, see, download, btn }) {
   assert.equal(new Set(keys).size, partial.length);
   await mobile();
   console.log("Pause, resume and partial export after cancellation OK");
+  await page.getByRole("link", { name: /Analyze paired results/ }).click();
+  await page.getByLabel("Held-out seeds only").uncheck();
+  await click("Run analysis");
+  await see("Archive report");
+  const arena = JSON.parse(await download("JSON"));
+  assert.equal(arena.metadata.origin, "arena");
+  assert.equal(arena.count, new Set(partial.map((r) => r.seed)).size);
+  assert.equal(arena.results.full.length, 3);
+  console.log("Partial Arena batch matched by seed in Analysis OK");
   await page.setViewportSize({ width: 390, height: 844 });
   await click("Settings");
   await page.getByLabel("Reduced motion").check();

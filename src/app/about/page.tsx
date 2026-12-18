@@ -36,6 +36,12 @@ export default function About() {
             "笔记、参与者回答、实验和阅读记录均保留在本浏览器。请导出备份。清除网站数据会移除本地记录。点击后才会打开外部文献。正式的人类参与者研究可能需要机构伦理审批。",
           )}
         </p>
+        <p>
+          {t(
+            "Collaboration is optional. The team board sends only posts and explicitly attached training settings to a private GitHub repository when you publish. Keep participant information out of board messages. The study workspace never uploads responses.",
+            "协作功能为可选项。发布时，团队协作板仅将帖子和主动附加的训练配置发送到私有 GitHub 仓库。请勿在协作板中填写参与者信息。研究工作区不会上传回答。",
+          )}
+        </p>
         <div className="row">
           <Link href="/lab/topology#persistence">
             {t("Persistent homology", "持久同调")} →

@@ -99,7 +99,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
         {t("Laboratories", "实验室")} <ChevronDown size={13} />
       </button>
       {research
-        .filter((_, i) => i !== 1)
+        .filter((_, i) => i !== 1 && i < 4)
         .map(([slug, en, cn]) => link("/research/" + slug, t(en, cn)))}
     </>
   );
@@ -139,6 +139,11 @@ export function Shell({ children }: { children: React.ReactNode }) {
                 ) : menu === "mobile" ? (
                   <>
                     {nav}
+                    {research
+                      .slice(4)
+                      .map(([slug, en, cn]) =>
+                        link("/research/" + slug, t(en, cn)),
+                      )}
                     {link("/research/hypotheses", t("Hypotheses", "假说"))}
                     {link("/about", t("About", "关于"))}
                   </>
@@ -198,6 +203,11 @@ export function Shell({ children }: { children: React.ReactNode }) {
               "我们通过发现世界的结构来理解世界，还是通过构造使世界可理解的表征？",
             )}
           </p>
+          <div className="row research-links">
+            {research
+              .slice(4)
+              .map(([slug, en, cn]) => link("/research/" + slug, t(en, cn)))}
+          </div>
           <div className="motto">
             {t("Knowledge is what we represent.", "知识是我们所表征的内容。")}{" "}
             {t(
