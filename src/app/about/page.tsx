@@ -32,6 +32,12 @@ export default function About() {
         <h2>{t("Data and research ethics", "数据与研究伦理")}</h2>
         <p>
           {t(
+            "The live site uses Vercel Web Analytics to count visits to public pages. TOPOS removes query parameters and URL fragments from page views. It sends no study responses, notebook content or experiment results to analytics.",
+            "正式网站使用 Vercel Web Analytics 统计公开页面的访问量。TOPOS 会从浏览记录中移除网址查询参数和片段，不会向分析服务发送研究回答、笔记内容或实验结果。",
+          )}
+        </p>
+        <p>
+          {t(
             "Notebook entries, participant responses, experiments and reading records stay in this browser. Export them to keep a backup. Clearing site data removes local records. External references open only when followed. Formal human-subjects research may require institutional ethics approval.",
             "笔记、参与者回答、实验和阅读记录均保留在本浏览器。请导出备份。清除网站数据会移除本地记录。点击后才会打开外部文献。正式的人类参与者研究可能需要机构伦理审批。",
           )}

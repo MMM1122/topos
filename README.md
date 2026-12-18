@@ -138,6 +138,7 @@ CSV uses one-based vertex numbers and `inf` for classes surviving the final even
 
 ## Architecture and privacy
 
+- Vercel production builds use Web Analytics for public page views. The filter excludes query parameters, URL fragments, unrecognized paths and custom events. Local and preview builds omit analytics.
 - `src/app` has App Router routes and responsive styles. `src/components` contains the workspaces, SVG/D3 graphs, Framer Motion transitions, Canvas renderers, KaTeX and Recharts views.
 - `src/lib` holds generators, algorithms, models, measurement, statistical summaries and export functions. `src/workers/experiment.ts` yields between agent trials so batches can pause or stop. Cancel retains finished records. A trial that never started produces no observation.
 - `src/data` holds bibliographic source links, hypotheses and route labels. `src/stores` persists research records using Zustand and browser localStorage under `topos.v1`. The IndexedDB database `topos-research` stores policy runs, locked protocols, sessions, reports and board posts separately. `src/tests` holds Vitest checks. `scripts/check.mjs` runs the production browser suite.
