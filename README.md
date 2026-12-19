@@ -25,7 +25,7 @@ At the default 950-operation cap, both learned and fixed search solved all 400 h
 
 ## Run locally
 
-Use Node 22.21 or a compatible newer release and npm.
+Use Node 26 (the current LTS release, matching Vercel's build runtime) and npm.
 
 ```sh
 npm ci
@@ -42,7 +42,7 @@ npm run build
 npm run start -- -H 127.0.0.1 -p 3108
 ```
 
-In a second terminal, run `npx playwright install chromium` once, then `npm run test:browser`. The browser suite uses a fresh profile and checks desktop and phone widths, interactions, persistence, the worker and downloads. Set `BROWSER_PATH` for an installed Chromium executable, `BASE_URL` for another origin or `READ_ONLY=1` to check just the routes. Set `TOPOS_NO_CACHE=1` on a build to skip webpack's disk cache.
+In a second terminal, run `npx playwright install chromium` once, then `npm run test:browser`. The browser suite uses a fresh profile and checks desktop and phone widths, interactions, persistence, the worker and downloads. Set `BROWSER_PATH` for an installed Chromium executable, `BASE_URL` for another origin or `READ_ONLY=1` to check just the routes. Set `TOPOS_NO_CACHE=1` on a build to skip Turbopack's build cache.
 
 Vercel builds the repository root with the Next.js preset. The build command in `vercel.json` runs type checking, linting and Vitest before compiling the production site. To deploy from a linked checkout, run `vercel --prod` after confirming the intended account and project.
 
